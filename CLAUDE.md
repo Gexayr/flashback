@@ -11,4 +11,8 @@ Russian, short. Commits: **no `Co-Authored-By: Claude` trailer**. Repo `git@gith
   Hence `LIVE_MODE=auto` → phrase mode (`phrases.py`, gemini-3.5-flash-lite, JSON transcript+scene) and image
   placeholders on "limit: 0". Measured: scene ≈1.5–1.8 s after the phrase ends. MOCK works without a key.
 - Test speech: Piper voices hy_AM-gor-medium / ru_RU-dmitri-medium → WAV → `bench.py --app /data/x.wav`.
+- Image providers switchable on the control page (`settings.image_provider`): gemini / cloudflare (FLUX.2 klein 4B,
+  multipart `input_image_0..3` < 512px, base64 `image` in response) / local (`local-gen/` on another PC with a GPU,
+  this PC has no GPU — tested only on CPU with a tiny model) / placeholder. Any failure → placeholder + error shown.
+- Don't `pkill -f <name>`: it kills your own shell. Kill by PID (`ss -ltnp` for the port).
 - Run: `docker compose up -d --build` → http://localhost:8080/control and /stage.

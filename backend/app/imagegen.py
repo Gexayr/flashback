@@ -1,4 +1,6 @@
-"""Image generation: Nano Banana (Gemini image models) or Imagen, with reference photos.
+"""Image generation with reference photos. Providers (switch on the control page):
+gemini (Nano Banana), cloudflare (Workers AI FLUX.2 klein), local (local-gen/ service on a GPU machine),
+placeholder. If the chosen provider fails, a placeholder with the scene text keeps the show going.
 
 Latest wins: a finished image is shown only if no newer flashback has been shown meanwhile
 and the screen wasn't cleared (epoch) since the scene was detected.
@@ -16,7 +18,7 @@ from PIL import Image
 
 from . import config, mock
 from .hub import Flashback, hub, now_ms
-from .prompts import image_prompt
+from .prompts import image_prompt, ref_prompt, short_prompt
 
 log = logging.getLogger("imagegen")
 
@@ -53,7 +55,24 @@ def _ref_parts():
             for n in list_refs()[:5]]
 
 
-# ---- generation ----------------------------------------------------------
+def _ref_jpegs(max_side: int, limit: int) -> list[bytes]:
+    out = []
+    for n in list_refs()[:limit]:
+        img = Image.open(config.REFS / n)
+        img.thumbnail((max_side, max_side))
+        buf = io.BytesIO()
+        img.save(buf, "JPEG", quality=90)
+        out.append(buf.getvalue())
+    return out
+
+
+def _size(aspect: str, width: int) -> tuple[int, int]:
+    a, b = (int(x) for x in aspect.split(":"))
+    h = round(width * b / a / 64) * 64  # multiples of 64 suit diffusion models
+    return width, max(256, h)
+
+
+# ---- providers -----------------------------------------------------------
 async def _gemini_image(prompt: str, aspect: str) -> bytes:
     from google.genai import types
     model = config.IMAGE_MODEL
@@ -76,6 +95,59 @@ async def _gemini_image(prompt: str, aspect: str) -> bytes:
     raise RuntimeError(f"no image in response ({reason})")
 
 
+async def _cloudflare_image(s: config.Settings, scene: str) -> bytes:
+    import base64
+    import httpx
+    if not (config.CF_ACCOUNT_ID and config.CF_API_TOKEN):
+        raise RuntimeError("Cloudflare not configured: set CF_ACCOUNT_ID and CF_API_TOKEN in .env")
+    refs = _ref_jpegs(496, 4)  # FLUX.2 on Workers AI: up to 4 inputs, each < 512x512
+    w, h = _size(s.aspect_ratio, config.CF_IMAGE_WIDTH)
+    files = [(f"input_image_{i}", (f"ref{i}.jpg", b, "image/jpeg")) for i, b in enumerate(refs)]
+    data = {"prompt": ref_prompt(s, scene, len(refs)), "width": str(w), "height": str(h)}
+    url = (f"https://api.cloudflare.com/client/v4/accounts/{config.CF_ACCOUNT_ID}"
+           f"/ai/run/{config.CF_IMAGE_MODEL}")
+    async with httpx.AsyncClient(timeout=60) as c:
+        # multipart even with no reference photos: this model accepts only form data
+        r = await c.post(url, headers={"Authorization": f"Bearer {config.CF_API_TOKEN}"},
+                         data=data, files=files or [("_", ("", b"", "text/plain"))])
+    if r.headers.get("content-type", "").startswith("image/"):
+        return r.content
+    body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+    if r.status_code != 200 or body.get("success") is False:
+        raise RuntimeError(f"Cloudflare {r.status_code}: {body.get('errors') or r.text[:300]}")
+    img = (body.get("result") or body).get("image")
+    if not img:
+        raise RuntimeError(f"Cloudflare: no image in response {str(body)[:200]}")
+    return base64.b64decode(img)
+
+
+async def _local_image(s: config.Settings, scene: str) -> bytes:
+    import httpx
+    if not config.LOCAL_IMAGE_URL:
+        raise RuntimeError("local generator not configured: set LOCAL_IMAGE_URL in .env")
+    refs = _ref_jpegs(512, 4)
+    w, h = _size(s.aspect_ratio, 1024)
+    files = [(f"ref_{i}", (f"ref{i}.jpg", b, "image/jpeg")) for i, b in enumerate(refs)]
+    async with httpx.AsyncClient(timeout=120) as c:
+        r = await c.post(f"{config.LOCAL_IMAGE_URL}/generate",
+                         data={"prompt": short_prompt(s, scene), "width": str(w), "height": str(h)},
+                         files=files or None)
+    if r.status_code != 200:
+        raise RuntimeError(f"local generator {r.status_code}: {r.text[:300]}")
+    return r.content
+
+
+async def generate(s: config.Settings, scene: str) -> bytes:
+    p = s.image_provider
+    if config.MOCK and p == "gemini" or p == "placeholder":
+        return await mock.image(scene, s.style)
+    if p == "cloudflare":
+        return await _cloudflare_image(s, scene)
+    if p == "local":
+        return await _local_image(s, scene)
+    return await _gemini_image(image_prompt(s, scene, len(list_refs())), s.aspect_ratio)
+
+
 def _no_free_quota(e: Exception) -> bool:
     msg = str(e)
     return "RESOURCE_EXHAUSTED" in msg and ("limit: 0" in msg or "free_tier" in msg.lower())
@@ -93,23 +165,20 @@ async def draw(fb: Flashback) -> None:
             return
         t0 = time.monotonic()
         try:
-            if config.MOCK:
+            try:
+                data = await generate(s, fb.scene)
+            except Exception as e:  # noqa: BLE001
+                # keep the show going: placeholder with the scene, error visible on the control page
+                log.warning("%s image failed: %s", s.image_provider, str(e)[:300])
+                fb.error = ("Gemini image models need billing on the API key" if _no_free_quota(e)
+                            else f"{s.image_provider}: {str(e)[:300]}") + " — placeholder shown"
                 data = await mock.image(fb.scene, s.style)
-            else:
-                try:
-                    data = await _gemini_image(image_prompt(s, fb.scene, len(list_refs())), s.aspect_ratio)
-                except Exception as e:  # noqa: BLE001
-                    if not _no_free_quota(e):
-                        raise
-                    # free key: image models have quota 0 -> keep the show going with a placeholder
-                    fb.error = "image model needs billing on the API key — placeholder shown"
-                    data = await mock.image(fb.scene, s.style)
         except Exception as e:  # noqa: BLE001 - shown to the operator
             log.exception("image failed")
             fb.status, fb.error = "error", str(e)[:400]
             await hub.push_flashback(fb)
             return
-        log.info("image %d in %.2fs", fb.id, time.monotonic() - t0)
+        log.info("image %d (%s) in %.2fs", fb.id, s.image_provider, time.monotonic() - t0)
     fb.t_image = now_ms()
     ext = "jpg" if data[:3] == b"\xff\xd8\xff" else "png"
     name = f"{fb.id:05d}-{uuid.uuid4().hex[:6]}.{ext}"

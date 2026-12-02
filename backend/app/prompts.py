@@ -53,3 +53,24 @@ def image_prompt(s: Settings, scene: str, n_refs: int) -> str:
     return (f"{ref}Draw this scene: {scene}\n"
             f"Style: {style_text(s)}. Wide {s.aspect_ratio} composition for a stage screen, "
             f"main character large and clearly visible. Absolutely no text, letters or captions in the image.")
+
+
+def ref_prompt(s: Settings, scene: str, n_refs: int) -> str:
+    """For models that take reference photos by index (FLUX.2 on Cloudflare)."""
+    who = s.comedian_name or "the comedian"
+    looks = f" ({s.comedian_notes.strip()})" if s.comedian_notes.strip() else ""
+    if n_refs:
+        idx = ", ".join(f"image {i}" for i in range(n_refs))
+        ref = (f"The person in {idx} is {who}{looks}. Use that person's face as the main character, "
+               f"recognisable, drawn in the style below. ")
+    else:
+        ref = f"Main character: {who}{looks}. "
+    return (f"{ref}Scene: {scene} Style: {style_text(s)}. Wide cinematic composition, "
+            f"main character large and clearly visible, no text or letters.")
+
+
+def short_prompt(s: Settings, scene: str) -> str:
+    """SDXL-class models read only ~77 CLIP tokens: scene first, then a short style."""
+    looks = f", {s.comedian_notes.strip()}" if s.comedian_notes.strip() else ""
+    style = style_text(s).split(",")[:3]
+    return f"{scene}{looks}. {', '.join(x.strip() for x in style)}"

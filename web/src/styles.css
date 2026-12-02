@@ -44,6 +44,13 @@ button.big small { font-size: 12px; font-weight: 400; letter-spacing: 0; color: 
 button.big.on { background: #b02a37; border-color: #e03131; box-shadow: 0 0 30px #e0313155; }
 button.big.on small { color: #ffd6d6; }
 
+.seg { display: flex; gap: 0; margin-bottom: 8px; }
+.seg button { flex: 1; border-radius: 0; position: relative; }
+.seg button:first-child { border-radius: 8px 0 0 8px; }
+.seg button:last-child { border-radius: 0 8px 8px 0; }
+.seg button.active { background: #3b5bdb; border-color: #3b5bdb; color: white; }
+.seg .dot { position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: #ffd166; }
+.warn-text { color: #ffd166; }
 .meter { height: 8px; background: #23272f; border-radius: 4px; overflow: hidden; margin: 10px 0 6px; }
 .meter div { height: 100%; background: #556; transition: width 80ms linear; }
 .meter div.voiced { background: #40c057; }

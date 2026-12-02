@@ -10,3 +10,5 @@ services:
       - "${PORT:-8080}:8080"
     volumes:
       - ./data:/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"  # LOCAL_IMAGE_URL=http://host.docker.internal:7860 if local-gen runs on this machine

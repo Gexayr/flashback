@@ -5,7 +5,7 @@ export type Flashback = {
 };
 export type Settings = {
   style: string; custom_style: string; language: string; comedian_name: string; comedian_notes: string;
-  cooldown: number; aspect_ratio: string; keys_toggle: string[]; keys_clear: string[];
+  cooldown: number; aspect_ratio: string; image_provider: string; keys_toggle: string[]; keys_clear: string[];
 };
 export type ShowState = {
   type: "state"; on: boolean; live: string; live_error: string; stage_screens: number;
@@ -13,7 +13,8 @@ export type ShowState = {
 };
 export type Snapshot = {
   settings: Settings; styles: string[]; refs: string[]; mock: boolean;
-  models: { live: string; image: string }; state: ShowState; log: Flashback[];
+  models: { live: string; image: string; cloudflare: string; local: string };
+  providers: Record<string, boolean>; state: ShowState; log: Flashback[];
 };
 
 async function req<T>(method: string, url: string, body?: unknown): Promise<T> {

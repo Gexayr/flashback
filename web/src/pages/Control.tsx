@@ -65,6 +65,7 @@ export default function Control() {
             {on ? "FLASHBACK ON" : "FLASHBACK OFF"}
             <small>clicker: {snap.settings.keys_toggle.join(" / ")}</small>
           </button>
+          <ProviderPanel snap={snap} onSettings={(settings) => setSnap({ ...snap, settings })} />
           <MicPanel sock={sock} on={on} />
           <ManualScene />
           <div className="card">
@@ -85,6 +86,41 @@ export default function Control() {
             onSettings={(settings) => setSnap({ ...snap, settings })} />
         </section>
       </div>
+    </div>
+  );
+}
+
+const PROVIDERS: { id: string; label: string; hint: (s: Snapshot) => string }[] = [
+  { id: "gemini", label: "Gemini", hint: (s) => `Nano Banana · ${s.models.image} · needs billing` },
+  { id: "cloudflare", label: "Cloudflare", hint: (s) => `${s.models.cloudflare} · free 10k neurons/day` },
+  { id: "local", label: "Local GPU", hint: (s) => s.models.local || "set LOCAL_IMAGE_URL" },
+  { id: "placeholder", label: "Placeholder", hint: () => "text card, no AI" },
+];
+
+function ProviderPanel({ snap, onSettings }: { snap: Snapshot; onSettings: (s: Settings) => void }) {
+  const cur = snap.settings.image_provider;
+  const [err, setErr] = useState("");
+  const pick = async (id: string) => {
+    setErr("");
+    try { onSettings(await api.saveSettings({ image_provider: id })); } catch (e) { setErr(String(e)); }
+  };
+  const info = PROVIDERS.find((p) => p.id === cur);
+  return (
+    <div className="card">
+      <h2>Image generator</h2>
+      <div className="seg">
+        {PROVIDERS.map((p) => (
+          <button key={p.id} className={p.id === cur ? "active" : ""} onClick={() => pick(p.id)}
+            title={snap.providers[p.id] ? "" : "not configured in .env"}>
+            {p.label}{!snap.providers[p.id] && <span className="dot" />}
+          </button>
+        ))}
+      </div>
+      <div className="muted small">
+        {info?.hint(snap)}
+        {!snap.providers[cur] && <span className="warn-text"> · not configured in .env, placeholder will be shown</span>}
+      </div>
+      {err && <div className="error">{err}</div>}
     </div>
   );
 }

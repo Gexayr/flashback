@@ -57,6 +57,7 @@ class SettingsIn(BaseModel):
     comedian_notes: str | None = None
     cooldown: float | None = None
     aspect_ratio: str | None = None
+    image_provider: str | None = None
     keys_toggle: list[str] | None = None
     keys_clear: list[str] | None = None
 
@@ -77,7 +78,9 @@ async def get_state():
         "styles": list(STYLES),
         "refs": imagegen.list_refs(),
         "mock": config.MOCK,
-        "models": {"live": config.LIVE_MODEL, "image": config.IMAGE_MODEL},
+        "models": {"live": config.LIVE_MODEL, "image": config.IMAGE_MODEL, "cloudflare": config.CF_IMAGE_MODEL,
+                   "local": config.LOCAL_IMAGE_URL},
+        "providers": config.provider_ready(),
         "state": hub.state(),
         "log": [f.view() for f in hub.log],
     }
@@ -87,6 +90,8 @@ async def get_state():
 async def put_settings(body: SettingsIn):
     s = config.Settings.load()
     before = (s.language, s.comedian_name)
+    if body.image_provider is not None and body.image_provider not in config.PROVIDERS:
+        raise HTTPException(400, f"unknown image provider {body.image_provider}")
     for k, v in body.model_dump(exclude_none=True).items():
         setattr(s, k, v)
     s.save()

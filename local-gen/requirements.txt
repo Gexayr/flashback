@@ -1,0 +1,8 @@
+diffusers>=0.32
+transformers
+accelerate
+safetensors
+fastapi
+uvicorn[standard]
+python-multipart
+pillow
