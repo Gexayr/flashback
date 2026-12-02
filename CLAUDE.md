@@ -1,21 +1,117 @@
-# Flashback — notes for agents
+# Flashback — project guide for agents
 
-Real-time AI visuals for stand-up (see README.md). Owner writes Russian in Latin transliteration — reply in
-Russian, short. Commits: **no `Co-Authored-By: Claude` trailer**. Repo `git@github.com:Gexayr/flashback.git`, `main`.
+Read this first. It is the shared context from earlier sessions with the owner.
 
-- Sister project: `Gexayr/voice-translator` (local voice translation). Ideas taken from it: energy VAD
-  (`web/public/pcm-worklet.js`), simple control panel, latency bench.
-- Gemini via AI Studio key (free tier). The AI Studio live model `gemini-3.1-flash-live-preview` is
-  audio-native: TEXT modality is rejected, so we request AUDIO, discard it, and use tool calls + input transcription.
-- Owner's free AI Studio key (checked 2026-12-02): Live API → 404 for every model, all image models → 429 quota 0.
-  Hence `LIVE_MODE=auto` → phrase mode (`phrases.py`, gemini-3.5-flash-lite, JSON transcript+scene) and image
-  placeholders on "limit: 0". Measured: scene ≈1.5–1.8 s after the phrase ends. MOCK works without a key.
-- Test speech: Piper voices hy_AM-gor-medium / ru_RU-dmitri-medium → WAV → `bench.py --app /data/x.wav`.
-- Image providers switchable on the control page (`settings.image_provider`): gemini / cloudflare (FLUX.2 klein 4B,
-  multipart `input_image_0..3` < 512px, base64 `image` in response) / local (`local-gen/` on another PC with a GPU,
-  this PC has no GPU — tested only on CPU with a tiny model) / placeholder. Any failure → placeholder + error shown.
-- Cloudflare creds in the local `.env` were copied from `/var/www/epic-bot/.env` (same owner; that bot uses
-  flux-1-schnell, so both share the 10k neurons/day). Measured 2026-12-02: flux-2-klein-4b 6–10 s/image,
-  flux-1-schnell 2–7 s (no reference photos). Full app with the Armenian test story: scene ≈1.3–1.8 s, image ≈9 s.
-- Don't `pkill -f <name>`: it kills your own shell. Kill by PID (`ss -ltnp` for the port).
-- Run: `docker compose up -d --build` → http://localhost:8080/control and /stage.
+## What this is
+
+Real-time AI visuals for **live stand-up comedy**. The comedian tells a story (Armenian slang first, also
+Russian/English) → AI picks out a visual "flashback" scene → an illustration of the comedian (comic style,
+face from reference photos) appears on the stage screen with a Ken Burns animation. A clicker/pedal toggles
+"Flashback mode" ON/OFF; OFF fades the screen to black. Spec: `docs/Real_Time_AI_Visual_Flashback_MVP_Combined.pdf`
+(target ≤2.5 s phrase→screen, static images only, ignore laughter/applause/crowd work).
+
+Repo: `git@github.com:Gexayr/flashback.git`, branch `main`. Local path `/var/www/flashback`.
+Sister project (ideas reused, not merged): `Gexayr/voice-translator` (local voice-to-voice translation).
+
+## Working with the owner
+
+- Writes Russian in Latin transliteration ("sdelay", "poprobuy"). **Reply in Russian**, plainly, short, with exact
+  clicks/commands.
+- Prefers that the agent does things itself (build, run, test, commit, push).
+- **Commits: no `Co-Authored-By: Claude` trailer.** Push to `main` when asked ("push").
+- Likes a clean, simple UI. Measure before claiming latency; report real numbers.
+- Secrets: `.env` is git-ignored. Never print keys/tokens in chat or logs; mask them.
+
+## How it works
+
+```
+Control page (browser, laptop with the mixer's USB audio)        backend: FastAPI in Docker (:8080)
+  mic → AudioWorklet 16 kHz PCM16 + energy VAD gate  ──ws /ws/control──▶ live.py
+  clicker keys / toggle / manual scene / setup                           ├─ Live API session (if the key has it)
+                                                                         └─ else phrases.py: VAD phrases → gemini-3.5-flash-lite JSON
+                                                                         hub.py: show state, cooldown, timings
+                                                                         imagegen.py: provider → image → /data/images
+Stage page (projector, fullscreen) ◀──ws /ws/stage── {image url}/{clear}; sends "shown" ack (latency)
+```
+
+| File | What |
+|---|---|
+| `backend/app/main.py` | REST `/api/state`, `/api/settings`, `/api/refs`, `/api/toggle`, `/api/clear`, `/api/scene`; WebSockets; serves the built SPA |
+| `backend/app/live.py` | `LiveRunner`: one session while a control page streams the mic. `LIVE_MODE=auto` tries Live on every mic start, falls back to phrase mode on HTTP 403/404. Tool `show_flashback(scene, caption)` |
+| `backend/app/phrases.py` | Phrase mode: `Segmenter` (energy VAD, ported from voice-translator) + one `generate_content` per phrase with JSON schema `{transcript, scene, caption}` and the story so far as context |
+| `backend/app/imagegen.py` | Image providers: `gemini` (Nano Banana), `cloudflare` (Workers AI FLUX.2 klein / flux-1-schnell), `local` (`local-gen/`), `placeholder`. Latest wins, max 2 in flight. **Any failure → placeholder + error shown**, the show never stops |
+| `backend/app/prompts.py` | System instruction (scene extraction rules), style presets, image prompts per provider (`image_prompt`, `ref_prompt`, `short_prompt` for 77-token CLIP) |
+| `backend/app/hub.py` | Show state (ON/OFF, epoch for dropping stale images), sockets, flashback log with timings (detect / image / total) |
+| `backend/app/config.py` | Env + `Settings` persisted in `/data/settings.json` (style, language, name, looks, cooldown, aspect, image_provider, clicker keys) |
+| `backend/app/mock.py` | Placeholder image (gradient + scene text) |
+| `backend/bench.py` | `--scene "..."` image only; `WAV` Live only; `--app WAV` streams a WAV through the running app like the control page |
+| `web/src/pages/Control.tsx` | Control page: big ON/OFF, image generator switch, mic panel, manual scene, transcript, flashback log, pre-show setup (photos, name, looks, language, style, cooldown, keys) |
+| `web/src/pages/Stage.tsx` | Black fullscreen, crossfade + random Ken Burns, keys forwarded to the server |
+| `web/public/pcm-worklet.js` | PCM16 conversion + VAD gate (sends speech + 1 s hangover + 200 ms preroll) |
+| `local-gen/` | Separate image service for a **different PC with an NVIDIA GPU**: diffusers SDXL-Turbo + IP-Adapter plus-face, own Docker/compose, `POST /generate` |
+
+Data (settings, reference photos, generated images) lives in `./data` (= `/data` in the container, files owned by root).
+
+## Run / test
+
+```bash
+docker compose up -d --build          # http://localhost:8080/control and /stage
+docker compose logs -f
+docker compose exec app python bench.py --app /data/story-hy.wav     # full pipeline from a WAV
+docker compose exec app python bench.py --scene "The comedian ..."   # one image (Gemini)
+```
+
+- No mic/comedian needed: generate test speech with Piper (voices `hy_AM-gor-medium`, `ru_RU-dmitri-medium`
+  from `rhasspy/piper-voices`), `docker cp x.wav flashback-app-1:/data/`, run `bench.py --app`.
+- UI check: Claude in Chrome on `localhost:8080/control` + `/stage` (manual scene → image on stage; PageUp → black).
+- Frontend only: `cd web && npm run build` (type check + build).
+- Mic needs a secure context: control page must be `http://localhost` on the Docker machine or HTTPS.
+
+## Keys and accounts (state on 2026-12-02)
+
+- `GEMINI_API_KEY`: owner's **free** AI Studio key. Live API → 404 for every model; all image models → 429
+  "limit: 0". So scenes go through **phrase mode** (works, free) and Gemini images need billing (Prepay, min $5,
+  ~$0.04/image). After billing, Live and Nano Banana should start working with no code change (auto mode).
+- Cloudflare (`CF_ACCOUNT_ID`, `CF_API_TOKEN`): copied from `/var/www/epic-bot/.env` (same owner; token template
+  "Workers AI"). Free 10k neurons/day **shared with epic-bot** (which uses flux-1-schnell). Current provider on the
+  control page: Cloudflare.
+- `LOCAL_IMAGE_URL`: empty until the GPU PC runs `local-gen/`.
+- The Oracle server (`ssh root@129.159.7.29`) has no image-generation project — already checked.
+
+## Measured numbers
+
+- Phrase mode: scene ≈1.3–1.8 s after the phrase ends (includes 0.6 s VAD pause). Armenian transcription is decent
+  (synthetic test voice sometimes misheard).
+- Cloudflare flux-2-klein-4b: 6–10 s per image (varies a lot); flux-1-schnell 2–7 s but no reference photos.
+- So phrase→screen today ≈10–11 s with Cloudflare. The 2.5 s target needs Live API + a fast generator (local GPU
+  expected ~1–1.5 s on RTX 3060; Nano Banana several seconds).
+- local-gen verified only on CPU with `hf-internal-testing/tiny-stable-diffusion-xl-pipe` (path works; quality and
+  speed unknown until the GPU PC).
+
+## Decisions and history
+
+- Docker, one app container (multi-stage: node builds `web/`, python serves it). Audio captured **in the browser**
+  (Docker can't see PipeWire/USB). React + Vite, not Next.js.
+- AI Studio Live model is audio-native (TEXT modality rejected): request AUDIO, discard it, use tool calls + input
+  transcription. Phrase mode uses JSON schema output — function calling there didn't fire with flash-lite.
+- Owner asked about using the AI Studio **playground** for free images: declined — automating the website breaks
+  Google ToS (account ban risk) and is slow/fragile. Use Cloudflare / local GPU / paid key instead.
+- Image generator is switchable on the control page (owner's request): Gemini / Cloudflare / Local GPU / Placeholder.
+
+## Gotchas
+
+- Don't `pkill -f <name>` / `pgrep -f` with a script name — it matches and kills your own shell. Kill by PID
+  (`ss -ltnp | grep :7860`).
+- Files in `data/` are created by the container as root: delete them via `docker compose exec app rm ...`.
+- `asyncio.create_task` results must be kept referenced (see `_tasks` sets) or tasks get garbage-collected.
+- local-gen: GPU work runs in `asyncio.to_thread`, otherwise `/health` hangs during generation.
+- Cloudflare FLUX.2 accepts only multipart (even without photos), photos `input_image_0..3` < 512×512; response
+  `{"success":true,"result":{"image":"<base64>"}}`.
+
+## Not done yet / next steps
+
+- Upload real photos of the comedian and check likeness (FLUX.2 vs local GPU vs Nano Banana).
+- Run `local-gen/` on the GPU PC, measure, set `LOCAL_IMAGE_URL`.
+- Latency: show the caption instantly while the image renders; smaller images; pre-warming.
+- WebXR / VR headset view (spec mentions it as future).
+- If Live API becomes available: verify tool calls on real audio (never tested — only phrase mode was).
