@@ -96,20 +96,29 @@ async def _gemini_image(prompt: str, aspect: str) -> bytes:
 
 
 async def _cloudflare_image(s: config.Settings, scene: str) -> bytes:
-    import base64
     import httpx
     if not (config.CF_ACCOUNT_ID and config.CF_API_TOKEN):
         raise RuntimeError("Cloudflare not configured: set CF_ACCOUNT_ID and CF_API_TOKEN in .env")
+    url = (f"https://api.cloudflare.com/client/v4/accounts/{config.CF_ACCOUNT_ID}"
+           f"/ai/run/{config.CF_IMAGE_MODEL}")
+    auth = {"Authorization": f"Bearer {config.CF_API_TOKEN}"}
+    if "flux-2" not in config.CF_IMAGE_MODEL:
+        # older models (flux-1-schnell, sdxl…): JSON in, text only — no reference photos
+        async with httpx.AsyncClient(timeout=60) as c:
+            r = await c.post(url, headers=auth, json={"prompt": ref_prompt(s, scene, 0), "steps": 4})
+        return _cf_result(r)
     refs = _ref_jpegs(496, 4)  # FLUX.2 on Workers AI: up to 4 inputs, each < 512x512
     w, h = _size(s.aspect_ratio, config.CF_IMAGE_WIDTH)
     files = [(f"input_image_{i}", (f"ref{i}.jpg", b, "image/jpeg")) for i, b in enumerate(refs)]
     data = {"prompt": ref_prompt(s, scene, len(refs)), "width": str(w), "height": str(h)}
-    url = (f"https://api.cloudflare.com/client/v4/accounts/{config.CF_ACCOUNT_ID}"
-           f"/ai/run/{config.CF_IMAGE_MODEL}")
     async with httpx.AsyncClient(timeout=60) as c:
         # multipart even with no reference photos: this model accepts only form data
-        r = await c.post(url, headers={"Authorization": f"Bearer {config.CF_API_TOKEN}"},
-                         data=data, files=files or [("_", ("", b"", "text/plain"))])
+        r = await c.post(url, headers=auth, data=data, files=files or [("_", ("", b"", "text/plain"))])
+    return _cf_result(r)
+
+
+def _cf_result(r) -> bytes:
+    import base64
     if r.headers.get("content-type", "").startswith("image/"):
         return r.content
     body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
