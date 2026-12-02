@@ -2,6 +2,7 @@
 
     docker compose exec app python bench.py /data/story.wav           # live + image
     docker compose exec app python bench.py --scene "The comedian ..."  # image only
+    docker compose exec app python bench.py --app /data/story.wav     # whole app, as the control page
 
 The WAV is streamed in real time (like a microphone). Times are measured from the end of the audio.
 Any WAV works: it is converted to 16 kHz mono here.
@@ -79,12 +80,57 @@ async def live_once(path: str, draw: bool) -> None:
             sender.cancel()
 
 
+async def app_once(path: str, url: str) -> None:
+    """Stream the WAV into the running app like the control page does (Flashback ON), print what happens."""
+    import json
+    import websockets
+    pcm = load_pcm16k(path)
+    step = 16000 * 2 * CHUNK_MS // 1000
+    t0 = time.perf_counter()
+    async with websockets.connect(url) as ws:
+        await ws.send(json.dumps({"type": "toggle", "on": True}))
+        await ws.send(json.dumps({"type": "mic", "on": True}))
+
+        async def send():
+            await asyncio.sleep(1.5)  # let the session connect
+            for i in range(0, len(pcm), step):
+                await ws.send(pcm[i:i + step])
+                await asyncio.sleep(CHUNK_MS / 1000)
+            await ws.send(b"\0" * 32000)
+            print(f"[{time.perf_counter() - t0:6.2f}s] audio sent ({len(pcm) / 32000:.1f}s)")
+
+        sender = asyncio.create_task(send())
+        end = time.perf_counter() + len(pcm) / 32000 + 25
+        try:
+            while time.perf_counter() < end:
+                try:
+                    msg = json.loads(await asyncio.wait_for(ws.recv(), timeout=1))
+                except asyncio.TimeoutError:
+                    continue
+                t = f"[{time.perf_counter() - t0:6.2f}s]"
+                if msg["type"] == "state":
+                    print(t, "state:", msg["live"], msg["live_error"][:120])
+                elif msg["type"] == "transcript":
+                    print(t, "heard:", msg["text"].strip())
+                elif msg["type"] == "flashback":
+                    f = msg["fb"]
+                    print(t, f"flashback #{f['id']} {f['status']}: {f['scene'][:90]}", f["lat"], f["error"][:80])
+        finally:
+            sender.cancel()
+            await ws.send(json.dumps({"type": "mic", "on": False}))
+            await ws.send(json.dumps({"type": "toggle", "on": False}))
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("wav", nargs="?")
     ap.add_argument("--scene", help="only time the image model with this scene")
     ap.add_argument("--no-image", action="store_true", help="don't draw the detected scenes")
+    ap.add_argument("--app", action="store_true", help="stream the WAV through the running app (full pipeline)")
+    ap.add_argument("--url", default="ws://localhost:8080/ws/control")
     a = ap.parse_args()
+    if a.app and a.wav:
+        return asyncio.run(app_once(a.wav, a.url))
     if config.MOCK:
         raise SystemExit("set GEMINI_API_KEY (bench needs the real API)")
     if a.scene:

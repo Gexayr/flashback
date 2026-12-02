@@ -5,7 +5,8 @@ import { LiveSocket, keyName } from "../lib/ws";
 
 const LANGS = { hy: "Հայերեն (Armenian)", ru: "Русский", en: "English" };
 const LIVE_LABEL: Record<string, string> = {
-  idle: "mic off", connecting: "connecting…", live: "Gemini live", error: "error", mock: "mock mode",
+  idle: "mic off", connecting: "connecting…", live: "Gemini live", phrases: "phrase mode (free)",
+  error: "error", mock: "mock mode",
 };
 
 export default function Control() {
@@ -50,13 +51,13 @@ export default function Control() {
       <header>
         <h1>Flashback</h1>
         <span className={`pill ${connected ? "ok" : "bad"}`}>{connected ? "server" : "offline"}</span>
-        <span className={`pill ${state.live === "live" ? "ok" : state.live === "error" ? "bad" : ""}`}
+        <span className={`pill ${state.live === "live" || state.live === "phrases" ? "ok" : state.live === "error" ? "bad" : ""}`}
           title={state.live_error}>{LIVE_LABEL[state.live] ?? state.live}</span>
         <span className={`pill ${state.stage_screens ? "ok" : "bad"}`}>screens: {state.stage_screens}</span>
         {snap.mock && <span className="pill warn" title="No GEMINI_API_KEY or MOCK=1">MOCK</span>}
         <a className="btn ghost" href="/stage" target="_blank">open stage ↗</a>
       </header>
-      {state.live === "error" && <div className="error">Gemini: {state.live_error}</div>}
+      {state.live_error && <div className="error">Gemini: {state.live_error}</div>}
 
       <div className="grid">
         <section className="col">

@@ -7,5 +7,8 @@ Russian, short. Commits: **no `Co-Authored-By: Claude` trailer**. Repo `git@gith
   (`web/public/pcm-worklet.js`), simple control panel, latency bench.
 - Gemini via AI Studio key (free tier). The AI Studio live model `gemini-3.1-flash-live-preview` is
   audio-native: TEXT modality is rejected, so we request AUDIO, discard it, and use tool calls + input transcription.
-- Free key may not allow image models — then the image step errors (shown in the flashback list); MOCK works without a key.
+- Owner's free AI Studio key (checked 2026-12-02): Live API → 404 for every model, all image models → 429 quota 0.
+  Hence `LIVE_MODE=auto` → phrase mode (`phrases.py`, gemini-3.5-flash-lite, JSON transcript+scene) and image
+  placeholders on "limit: 0". Measured: scene ≈1.5–1.8 s after the phrase ends. MOCK works without a key.
+- Test speech: Piper voices hy_AM-gor-medium / ru_RU-dmitri-medium → WAV → `bench.py --app /data/x.wav`.
 - Run: `docker compose up -d --build` → http://localhost:8080/control and /stage.

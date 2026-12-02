@@ -11,6 +11,7 @@ import os
 
 from . import config, imagegen
 from .hub import hub, now_ms
+from .phrases import PHRASE_MODEL, PhraseEngine
 from .prompts import system_instruction
 
 log = logging.getLogger("live")
@@ -20,10 +21,12 @@ SILENCE_MS = int(os.environ.get("LIVE_SILENCE_MS", "500"))
 AUDIO_MIME = "audio/pcm;rate=16000"
 
 
-def _connect_config(handle: str | None):
+MODE = os.environ.get("LIVE_MODE", "auto")  # auto: Live if the key has it, else phrases | live | phrase
+
+
+def show_flashback_tool():
     from google.genai import types
-    s = config.Settings.load()
-    tool = types.Tool(function_declarations=[types.FunctionDeclaration(
+    return types.Tool(function_declarations=[types.FunctionDeclaration(
         name="show_flashback",
         description="Show an illustration of the scene the comedian is describing right now on the big screen.",
         parameters=types.Schema(type=types.Type.OBJECT, properties={
@@ -33,6 +36,12 @@ def _connect_config(handle: str | None):
                                     description="Optional 2-5 word punchy title in the comedian's language."),
         }, required=["scene"]),
     )])
+
+
+def _connect_config(handle: str | None):
+    from google.genai import types
+    s = config.Settings.load()
+    tool = show_flashback_tool()
     return types.LiveConnectConfig(
         response_modalities=[MODALITY],
         system_instruction=system_instruction(s),
@@ -47,6 +56,12 @@ def _connect_config(handle: str | None):
     )
 
 
+def _live_refused(e: Exception) -> bool:
+    """The key has no Live API (free tier / region): the websocket handshake is rejected."""
+    msg = str(e)
+    return any(f"HTTP {c}" in msg for c in (403, 404)) or "not found" in msg.lower()
+
+
 class LiveRunner:
     """One Live session while at least one control page streams audio."""
 
@@ -56,6 +71,8 @@ class LiveRunner:
         self.clients = 0
         self.handle: str | None = None
         self.connected = False
+        self.phrase_mode = MODE == "phrase"  # switched on in auto mode when Live is refused
+        self.phrases = PhraseEngine()
 
     # ---- lifecycle -----------------------------------------------------
     async def acquire(self) -> None:
@@ -76,6 +93,7 @@ class LiveRunner:
             except (asyncio.CancelledError, Exception):  # noqa: BLE001
                 pass
         self.task, self.connected = None, False
+        self.phrase_mode = MODE == "phrase"  # next mic start tries Live again (e.g. after billing was enabled)
         await self._status("idle")
 
     async def restart(self) -> None:
@@ -88,6 +106,10 @@ class LiveRunner:
 
     # ---- audio in ------------------------------------------------------
     def push(self, chunk: bytes) -> None:
+        if self.phrase_mode:
+            if hub.on and self.task:
+                self.phrases.push(chunk)
+            return
         if not (hub.on and self.connected):
             return
         if self.audio.full():
@@ -99,6 +121,9 @@ class LiveRunner:
 
     def end_of_stream(self) -> None:
         """Flashback OFF: tell the model the audio stream paused."""
+        if self.phrase_mode:
+            self.phrases.end_of_stream()
+            return
         if self.connected and not self.audio.full():
             self.audio.put_nowait(None)
 
@@ -111,6 +136,8 @@ class LiveRunner:
         if config.MOCK:
             await self._status("mock")
             await asyncio.Event().wait()  # nothing to connect to; scenes come from the text box
+        if self.phrase_mode:
+            return await self._phrase_mode()
         backoff = 1.0
         while True:
             try:
@@ -122,11 +149,20 @@ class LiveRunner:
             except Exception as e:  # noqa: BLE001
                 log.exception("live session failed")
                 self.connected = False
+                if MODE == "auto" and _live_refused(e):
+                    log.warning("Live API not available for this key -> phrase mode (%s)", PHRASE_MODEL)
+                    self.phrase_mode = True
+                    return await self._phrase_mode()
                 if "handle" in str(e).lower():
                     self.handle = None
                 await self._status("error", str(e)[:300])
                 await asyncio.sleep(backoff)
                 backoff = min(backoff * 2, 15)
+
+    async def _phrase_mode(self) -> None:
+        self.phrases.reset()
+        await self._status("phrases")
+        await asyncio.Event().wait()  # phrases are processed from push(); stays until stop()
 
     async def _session(self) -> None:
         from google.genai import types

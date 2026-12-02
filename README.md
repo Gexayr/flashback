@@ -36,6 +36,16 @@ flow works, scenes come from the "Manual scene" box.
 The microphone needs a secure context: open Control as `http://localhost:8080` on the machine running Docker,
 or put the app behind HTTPS. The Stage can be opened from any machine on the network (`http://<ip>:8080/stage`).
 
+## Free key vs paid key
+
+| | free AI Studio key | key with billing |
+|---|---|---|
+| Scene detection | **phrase mode**: VAD cuts phrases, each phrase → `gemini-3.5-flash-lite` (≈1.5–2 s after the phrase) | **Live API** (streaming, faster) |
+| Images | quota 0 → placeholder with the scene text | Nano Banana with the comedian's photos |
+
+`LIVE_MODE=auto` picks this by itself: every mic start tries Live first and falls back to phrases if the key
+is refused. Images are tried on every flashback, so they start working as soon as billing is enabled — no restart.
+
 ## How it is built
 
 ```
@@ -51,7 +61,8 @@ browser (Stage)                  ◀──ws── {image url} / {clear}        
 | Path | What |
 |---|---|
 | `backend/app/main.py` | REST (`/api/state`, settings, refs, toggle, clear, scene), WebSockets `/ws/control`, `/ws/stage`, serves the SPA |
-| `backend/app/live.py` | Gemini Live session: open while a mic streams, reconnect with resumption handle, tool calls |
+| `backend/app/live.py` | Gemini Live session: open while a mic streams, reconnect with resumption handle, tool calls; falls back to phrase mode |
+| `backend/app/phrases.py` | Phrase mode: `Segmenter` VAD (from voice-translator) + one JSON request per phrase |
 | `backend/app/imagegen.py` | Image model call with reference photos, latest-wins, max 2 in flight |
 | `backend/app/prompts.py` | System instruction for scene extraction, style presets, image prompt |
 | `backend/app/hub.py` | Show state, sockets, flashback log with timings |
@@ -68,6 +79,7 @@ Data (settings, reference photos, generated images) lives in `./data` (volume `/
 cp story.wav data/
 docker compose exec app python bench.py /data/story.wav    # times from the end of the audio
 docker compose exec app python bench.py --scene "The comedian rides a donkey through Yerevan traffic"
+docker compose exec app python bench.py --app /data/story.wav  # whole app, as if the control page streamed it
 ```
 
 ## Latency

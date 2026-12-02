@@ -76,6 +76,11 @@ async def _gemini_image(prompt: str, aspect: str) -> bytes:
     raise RuntimeError(f"no image in response ({reason})")
 
 
+def _no_free_quota(e: Exception) -> bool:
+    msg = str(e)
+    return "RESOURCE_EXHAUSTED" in msg and ("limit: 0" in msg or "free_tier" in msg.lower())
+
+
 async def draw(fb: Flashback) -> None:
     """Generate the image for a flashback and push it to the stage."""
     s = config.Settings.load()
@@ -91,7 +96,14 @@ async def draw(fb: Flashback) -> None:
             if config.MOCK:
                 data = await mock.image(fb.scene, s.style)
             else:
-                data = await _gemini_image(image_prompt(s, fb.scene, len(list_refs())), s.aspect_ratio)
+                try:
+                    data = await _gemini_image(image_prompt(s, fb.scene, len(list_refs())), s.aspect_ratio)
+                except Exception as e:  # noqa: BLE001
+                    if not _no_free_quota(e):
+                        raise
+                    # free key: image models have quota 0 -> keep the show going with a placeholder
+                    fb.error = "image model needs billing on the API key — placeholder shown"
+                    data = await mock.image(fb.scene, s.style)
         except Exception as e:  # noqa: BLE001 - shown to the operator
             log.exception("image failed")
             fb.status, fb.error = "error", str(e)[:400]

@@ -3,3 +3,4 @@ uvicorn[standard]
 google-genai
 pillow
 python-multipart
+numpy
