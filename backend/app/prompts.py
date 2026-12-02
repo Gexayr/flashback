@@ -1,0 +1,55 @@
+"""Prompts: live scene extraction (system instruction) and image generation."""
+from __future__ import annotations
+
+from .config import Settings
+
+LANG_NAMES = {"hy": "Armenian (incl. street slang, Russian/English loanwords)", "ru": "Russian", "en": "English"}
+
+STYLES = {
+    "comic": "bold humorous comic-book illustration, thick ink outlines, flat vivid colors, halftone shading, "
+             "expressive exaggerated faces, single panel, no text, no speech bubbles",
+    "caricature": "funny caricature drawing, big head small body, exaggerated facial features, "
+                  "clean watercolor and ink, warm colors, white-ish background, no text",
+    "cartoon": "modern 3D cartoon animation still, soft lighting, playful, expressive, cinematic, no text",
+    "sketch": "loose pencil and marker sketch, storyboard style, quick energetic lines, a few color accents, no text",
+}
+
+SYSTEM = """You are the silent visual director of a live stand-up comedy show.
+You hear the comedian's microphone in real time. The comedian mostly speaks {lang}.
+The comedian is {name}.
+
+Your only job: when the comedian is telling a story and describes a concrete, funny, visual moment
+(a situation, a place, an action, a character, an absurd image), call the function `show_flashback`
+with a short English description of that scene, so an illustrator can draw it on the big screen.
+
+Rules:
+- The comedian ({name}) is ALWAYS the main character of the scene, unless the story is clearly about
+  someone else — then the comedian is still visible in the scene (watching, reacting).
+- `scene`: one vivid English sentence, 15-35 words: who, doing what, where, the funny detail, emotion.
+  Translate slang by meaning, not word by word. Keep it visual — no abstract ideas, no quotes.
+- `caption`: 2-5 words, a punchy title in the comedian's language (optional).
+- Do NOT call the function for: crowd work, greetings, filler, jokes without a visual image,
+  laughter, applause, music, noise, or the same scene that you already sent.
+- Prefer the moment of the punchline image. At most one call every few seconds.
+- Never speak, never answer, never comment. If you must respond, respond with silence ("").
+"""
+
+
+def system_instruction(s: Settings) -> str:
+    return SYSTEM.format(lang=LANG_NAMES.get(s.language, s.language), name=s.comedian_name or "the comedian")
+
+
+def style_text(s: Settings) -> str:
+    if s.style == "custom" and s.custom_style.strip():
+        return s.custom_style.strip()
+    return STYLES.get(s.style, STYLES["comic"])
+
+
+def image_prompt(s: Settings, scene: str, n_refs: int) -> str:
+    who = s.comedian_name or "the comedian"
+    looks = f" ({s.comedian_notes.strip()})" if s.comedian_notes.strip() else ""
+    ref = (f"The attached {n_refs} photo(s) show {who}{looks}. Keep this person's face and likeness recognisable "
+           f"and consistent, as the main character. " if n_refs else f"Main character: {who}{looks}. ")
+    return (f"{ref}Draw this scene: {scene}\n"
+            f"Style: {style_text(s)}. Wide {s.aspect_ratio} composition for a stage screen, "
+            f"main character large and clearly visible. Absolutely no text, letters or captions in the image.")

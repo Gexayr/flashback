@@ -1,0 +1,12 @@
+services:
+  app:
+    build: .
+    image: flashback
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    ports:
+      - "${PORT:-8080}:8080"
+    volumes:
+      - ./data:/data

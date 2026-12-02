@@ -1,0 +1,197 @@
+"""Gemini Live session: streams the comedian's audio, receives `show_flashback` tool calls.
+
+The current AI Studio live model is audio-native (it only answers with AUDIO), so the spoken reply
+is discarded: we only use tool calls and the input transcription.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+
+from . import config, imagegen
+from .hub import hub, now_ms
+from .prompts import system_instruction
+
+log = logging.getLogger("live")
+
+MODALITY = os.environ.get("LIVE_MODALITY", "AUDIO")  # TEXT for half-cascade models that support it
+SILENCE_MS = int(os.environ.get("LIVE_SILENCE_MS", "500"))
+AUDIO_MIME = "audio/pcm;rate=16000"
+
+
+def _connect_config(handle: str | None):
+    from google.genai import types
+    s = config.Settings.load()
+    tool = types.Tool(function_declarations=[types.FunctionDeclaration(
+        name="show_flashback",
+        description="Show an illustration of the scene the comedian is describing right now on the big screen.",
+        parameters=types.Schema(type=types.Type.OBJECT, properties={
+            "scene": types.Schema(type=types.Type.STRING,
+                                  description="One vivid English sentence describing the visual scene."),
+            "caption": types.Schema(type=types.Type.STRING,
+                                    description="Optional 2-5 word punchy title in the comedian's language."),
+        }, required=["scene"]),
+    )])
+    return types.LiveConnectConfig(
+        response_modalities=[MODALITY],
+        system_instruction=system_instruction(s),
+        tools=[tool],
+        input_audio_transcription=types.AudioTranscriptionConfig(),
+        realtime_input_config=types.RealtimeInputConfig(
+            automatic_activity_detection=types.AutomaticActivityDetection(
+                silence_duration_ms=SILENCE_MS,
+                end_of_speech_sensitivity=types.EndSensitivity.END_SENSITIVITY_HIGH)),
+        session_resumption=types.SessionResumptionConfig(handle=handle),
+        context_window_compression=types.ContextWindowCompressionConfig(sliding_window=types.SlidingWindow()),
+    )
+
+
+class LiveRunner:
+    """One Live session while at least one control page streams audio."""
+
+    def __init__(self) -> None:
+        self.audio: asyncio.Queue[bytes | None] = asyncio.Queue(maxsize=250)  # ~10 s of 40 ms chunks
+        self.task: asyncio.Task | None = None
+        self.clients = 0
+        self.handle: str | None = None
+        self.connected = False
+
+    # ---- lifecycle -----------------------------------------------------
+    async def acquire(self) -> None:
+        self.clients += 1
+        if self.task is None:
+            self.task = asyncio.create_task(self._run())
+
+    async def release(self) -> None:
+        self.clients = max(0, self.clients - 1)
+        if self.clients == 0:
+            await self.stop()
+
+    async def stop(self) -> None:
+        if self.task:
+            self.task.cancel()
+            try:
+                await self.task
+            except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                pass
+        self.task, self.connected = None, False
+        await self._status("idle")
+
+    async def restart(self) -> None:
+        """Settings changed (language, name): new system instruction -> fresh session."""
+        if self.task:
+            self.handle = None
+            await self.stop()
+            if self.clients:
+                self.task = asyncio.create_task(self._run())
+
+    # ---- audio in ------------------------------------------------------
+    def push(self, chunk: bytes) -> None:
+        if not (hub.on and self.connected):
+            return
+        if self.audio.full():
+            try:
+                self.audio.get_nowait()  # drop the oldest: stay real time
+            except asyncio.QueueEmpty:
+                pass
+        self.audio.put_nowait(chunk)
+
+    def end_of_stream(self) -> None:
+        """Flashback OFF: tell the model the audio stream paused."""
+        if self.connected and not self.audio.full():
+            self.audio.put_nowait(None)
+
+    # ---- internals -----------------------------------------------------
+    async def _status(self, status: str, error: str = "") -> None:
+        hub.live_status, hub.live_error = status, error
+        await hub.push_state()
+
+    async def _run(self) -> None:
+        if config.MOCK:
+            await self._status("mock")
+            await asyncio.Event().wait()  # nothing to connect to; scenes come from the text box
+        backoff = 1.0
+        while True:
+            try:
+                await self._status("connecting")
+                await self._session()
+                backoff = 1.0
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:  # noqa: BLE001
+                log.exception("live session failed")
+                self.connected = False
+                if "handle" in str(e).lower():
+                    self.handle = None
+                await self._status("error", str(e)[:300])
+                await asyncio.sleep(backoff)
+                backoff = min(backoff * 2, 15)
+
+    async def _session(self) -> None:
+        from google.genai import types
+        cl = imagegen.client()
+        async with cl.aio.live.connect(model=config.LIVE_MODEL, config=_connect_config(self.handle)) as session:
+            while not self.audio.empty():
+                self.audio.get_nowait()
+            self.connected = True
+            await self._status("live")
+            sender = asyncio.create_task(self._send_loop(session, types))
+            try:
+                await self._recv_loop(session, types)
+            finally:
+                self.connected = False
+                sender.cancel()
+        log.info("live session closed, reconnecting")
+
+    async def _send_loop(self, session, types) -> None:
+        while True:
+            chunk = await self.audio.get()
+            if chunk is None:
+                await session.send_realtime_input(audio_stream_end=True)
+            else:
+                await session.send_realtime_input(audio=types.Blob(data=chunk, mime_type=AUDIO_MIME))
+
+    async def _recv_loop(self, session, types) -> None:
+        while True:
+            got = False
+            async for msg in session.receive():
+                got = True
+                if msg.session_resumption_update and msg.session_resumption_update.new_handle:
+                    self.handle = msg.session_resumption_update.new_handle
+                if msg.go_away:
+                    log.info("go_away, time left %s", msg.go_away.time_left)
+                    return  # reconnect with the resumption handle
+                sc = msg.server_content
+                if sc and sc.input_transcription and sc.input_transcription.text:
+                    hub.last_speech_ms = now_ms()
+                    await hub.to_control({"type": "transcript", "text": sc.input_transcription.text})
+                if msg.tool_call and msg.tool_call.function_calls:
+                    await self._on_tool_calls(session, types, msg.tool_call.function_calls)
+            if not got:
+                return  # socket closed by the server
+
+    async def _on_tool_calls(self, session, types, calls) -> None:
+        responses = []
+        s = config.Settings.load()
+        for fc in calls:
+            result = "ignored"
+            if fc.name == "show_flashback":
+                args = fc.args or {}
+                scene = str(args.get("scene", "")).strip()
+                if not hub.on:
+                    result = "skipped: flashback mode is off"
+                elif not scene:
+                    result = "skipped: empty scene"
+                else:
+                    fb = hub.new_flashback(scene, str(args.get("caption", "")), "live", cooldown=s.cooldown)
+                    if fb is None:
+                        result = "skipped: too soon after the previous flashback"
+                    else:
+                        imagegen.spawn(fb)
+                        result = "shown on screen"
+            responses.append(types.FunctionResponse(id=fc.id, name=fc.name, response={"result": result}))
+        await session.send_tool_response(function_responses=responses)
+
+
+runner = LiveRunner()
