@@ -36,6 +36,10 @@ async def handle_key(key: str) -> None:
         await set_on(not hub.on)
     elif key in s.keys_clear:
         await set_on(False)
+    elif key in s.keys_prev:
+        await hub.step(-1)
+    elif key in s.keys_next:
+        await hub.step(1)
 
 
 async def manual_scene(scene: str, caption: str = "") -> int:
@@ -60,6 +64,8 @@ class SettingsIn(BaseModel):
     image_provider: str | None = None
     keys_toggle: list[str] | None = None
     keys_clear: list[str] | None = None
+    keys_prev: list[str] | None = None
+    keys_next: list[str] | None = None
 
 
 class SceneIn(BaseModel):
@@ -131,6 +137,31 @@ async def clear():
     return hub.state()
 
 
+@app.post("/api/show/{fb_id}")
+async def show(fb_id: int):
+    fb = hub.get(fb_id)
+    if not fb or not fb.url:
+        raise HTTPException(404, "no image for this flashback")
+    await hub.show(fb)
+    return hub.state()
+
+
+@app.delete("/api/flashbacks/{fb_id}")
+async def delete_flashback(fb_id: int):
+    fb = await hub.remove(fb_id)
+    if not fb:
+        raise HTTPException(404, "no such flashback")
+    if fb.url:
+        (config.IMAGES / fb.url.rsplit("/", 1)[-1]).unlink(missing_ok=True)
+    return hub.state()
+
+
+@app.post("/api/step/{delta}")
+async def step(delta: int):
+    await hub.step(1 if delta > 0 else -1)
+    return hub.state()
+
+
 @app.post("/api/scene")
 async def scene(body: SceneIn):
     return {"id": await manual_scene(body.scene, body.caption)}
@@ -189,6 +220,12 @@ async def ws_control(ws: WebSocket):
                     await runner.release()
             elif kind == "key":
                 await handle_key(str(data.get("key", "")))
+            elif kind == "show":
+                fb = hub.get(int(data.get("id", 0)))
+                if fb and fb.url:
+                    await hub.show(fb)
+            elif kind == "step":
+                await hub.step(1 if int(data.get("delta", 1)) > 0 else -1)
             elif kind == "toggle":
                 await set_on(not hub.on if data.get("on") is None else bool(data["on"]))
     except (WebSocketDisconnect, RuntimeError, ValueError):

@@ -93,18 +93,27 @@ previous phrases, and you answer with JSON instead of calling a function:
 - "scene": if this clip (together with the story so far) describes a concrete visual moment (a place, an action,
   a character, an absurd image), the scene you would pass to show_flashback: one vivid English sentence,
   the comedian as the main character. Otherwise "". Greetings, crowd work, filler -> "".
+- "age": the comedian's age in this scene, as for show_flashback (e.g. "in 10th grade" -> 16), 0 if present/unknown.
 - "caption": 2-5 word punchy title in the comedian's language, or "".
 """
+
+def _int(v) -> int:
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return 0
+
 
 PHRASE_SCHEMA = {
     "type": "OBJECT",
     "properties": {
         "transcript": {"type": "STRING"},
         "scene": {"type": "STRING"},
+        "age": {"type": "INTEGER"},
         "caption": {"type": "STRING"},
     },
-    "required": ["transcript", "scene", "caption"],
-    "propertyOrdering": ["transcript", "scene", "caption"],
+    "required": ["transcript", "scene", "age", "caption"],
+    "propertyOrdering": ["transcript", "scene", "age", "caption"],
 }
 
 
@@ -187,7 +196,8 @@ class PhraseEngine:
             self.context = (self.context + [text])[-12:]
             await hub.to_control({"type": "transcript", "text": text + "\n"})
         if scene and hub.on:
-            fb = hub.new_flashback(scene, str(out.get("caption", "")), "phrase", cooldown=s.cooldown)
+            fb = hub.new_flashback(scene, str(out.get("caption", "")), "phrase", cooldown=s.cooldown,
+                                   age=_int(out.get("age")))
             if fb:
                 fb.t_speech = t_end
                 imagegen.spawn(fb)

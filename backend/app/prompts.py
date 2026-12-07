@@ -27,6 +27,9 @@ Rules:
   someone else — then the comedian is still visible in the scene (watching, reacting).
 - `scene`: one vivid English sentence, 15-35 words: who, doing what, where, the funny detail, emotion.
   Translate slang by meaning, not word by word. Keep it visual — no abstract ideas, no quotes.
+- `age`: how old the comedian is IN THIS SCENE, from the story ("in 10th grade" -> 16, "in kindergarten" -> 5,
+  "in the army" -> 19, "at university" -> 19, "when I was a kid" -> 8, "my wedding" -> 27). Keep the age of the
+  story going until the comedian moves to another time. 0 if it is the present or not said.
 - `caption`: 2-5 words, a punchy title in the comedian's language (optional).
 - Do NOT call the function for: crowd work, greetings, filler, jokes without a visual image,
   laughter, applause, music, noise, or the same scene that you already sent.
@@ -37,6 +40,31 @@ Rules:
 
 def system_instruction(s: Settings) -> str:
     return SYSTEM.format(lang=LANG_NAMES.get(s.language, s.language), name=s.comedian_name or "the comedian")
+
+
+def age_text(age: int) -> str:
+    if age <= 0:
+        return ""
+    if age <= 3:
+        kind = "toddler"
+    elif age <= 12:
+        kind = "child"
+    elif age <= 19:
+        kind = "teenager"
+    elif age <= 29:
+        kind = "young adult"
+    else:
+        kind = "adult"
+    return f"a {age}-year-old {kind}"
+
+
+def with_age(scene: str, age: int) -> str:
+    """Put the comedian's age in the scene first, so even 77-token CLIP prompts see it."""
+    a = age_text(age)
+    if not a:
+        return scene
+    return (f"The comedian as {a} (a younger version of the same person: same face features, "
+            f"age-appropriate face, body and clothes). {scene}")
 
 
 def style_text(s: Settings) -> str:

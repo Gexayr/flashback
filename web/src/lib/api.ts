@@ -1,11 +1,12 @@
 export type Lat = { detect: number | null; image: number | null; total: number | null };
 export type Flashback = {
-  id: number; scene: string; caption: string; source: string; status: string;
+  id: number; scene: string; caption: string; source: string; status: string; age: number;
   url: string; error: string; lat: Lat;
 };
 export type Settings = {
   style: string; custom_style: string; language: string; comedian_name: string; comedian_notes: string;
   cooldown: number; aspect_ratio: string; image_provider: string; keys_toggle: string[]; keys_clear: string[];
+  keys_prev: string[]; keys_next: string[];
 };
 export type ShowState = {
   type: "state"; on: boolean; live: string; live_error: string; stage_screens: number;
@@ -40,5 +41,8 @@ export const api = {
   deleteRef: (name: string) => req<{ refs: string[] }>("DELETE", `/api/refs/${encodeURIComponent(name)}`),
   toggle: (on?: boolean) => req<ShowState>("POST", "/api/toggle", { on }),
   clear: () => req<ShowState>("POST", "/api/clear"),
+  show: (id: number) => req<ShowState>("POST", `/api/show/${id}`),
+  remove: (id: number) => req<ShowState>("DELETE", `/api/flashbacks/${id}`),
+  step: (delta: number) => req<ShowState>("POST", `/api/step/${delta}`),
   scene: (scene: string, caption = "") => req<{ id: number }>("POST", "/api/scene", { scene, caption }),
 };

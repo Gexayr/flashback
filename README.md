@@ -27,6 +27,7 @@ flow works, scenes come from the "Manual scene" box.
 3. Clicker (`PageDown` / `→` / `Space` / `B` by default) toggles **Flashback**; `PageUp` / `←` / `Esc` = OFF + black.
    The clicker can be plugged into the control laptop or the stage computer. "last key pressed" in the
    setup shows what your clicker sends — add it to the key lists.
+   `ArrowUp` / `[` = previous image, `ArrowDown` / `]` = next image; click any image in the flashback list to show it again.
 4. While ON, speech (silence is gated in the browser) goes to Gemini Live; when the model calls
    `show_flashback(scene, caption)` the image is generated and pushed to the stage.
    Crowd work / laughter / applause are ignored by the prompt; a cooldown limits how often images change.

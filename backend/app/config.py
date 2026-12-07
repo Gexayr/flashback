@@ -50,6 +50,8 @@ class Settings:
     image_provider: str = "gemini"  # gemini | cloudflare | local | placeholder
     keys_toggle: list[str] = field(default_factory=lambda: ["PageDown", "ArrowRight", "Space", "b", "B"])
     keys_clear: list[str] = field(default_factory=lambda: ["PageUp", "ArrowLeft", "Escape"])
+    keys_prev: list[str] = field(default_factory=lambda: ["ArrowUp", "["])
+    keys_next: list[str] = field(default_factory=lambda: ["ArrowDown", "]"])
 
     @classmethod
     def load(cls) -> "Settings":

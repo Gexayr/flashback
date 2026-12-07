@@ -32,6 +32,8 @@ def show_flashback_tool():
         parameters=types.Schema(type=types.Type.OBJECT, properties={
             "scene": types.Schema(type=types.Type.STRING,
                                   description="One vivid English sentence describing the visual scene."),
+            "age": types.Schema(type=types.Type.INTEGER,
+                                description="Comedian's age in this scene (e.g. 10th grade -> 16); 0 if present."),
             "caption": types.Schema(type=types.Type.STRING,
                                     description="Optional 2-5 word punchy title in the comedian's language."),
         }, required=["scene"]),
@@ -220,7 +222,12 @@ class LiveRunner:
                 elif not scene:
                     result = "skipped: empty scene"
                 else:
-                    fb = hub.new_flashback(scene, str(args.get("caption", "")), "live", cooldown=s.cooldown)
+                    try:
+                        age = int(args.get("age") or 0)
+                    except (TypeError, ValueError):
+                        age = 0
+                    fb = hub.new_flashback(scene, str(args.get("caption", "")), "live", cooldown=s.cooldown,
+                                           age=age)
                     if fb is None:
                         result = "skipped: too soon after the previous flashback"
                     else:

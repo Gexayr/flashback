@@ -19,6 +19,7 @@ class Flashback:
     scene: str
     caption: str = ""
     source: str = "live"          # live | manual
+    age: int = 0                  # comedian's age in the scene ("in 10th grade" -> 16); 0 = as now
     status: str = "drawing"       # drawing | ready | shown | dropped | error
     url: str = ""
     error: str = ""
@@ -81,6 +82,8 @@ class Hub:
         await self.to_all(self.state())
 
     async def push_flashback(self, fb: Flashback) -> None:
+        if fb not in self.log:        # deleted by the operator: don't resurrect it on the control page
+            return
         await self.to_control({"type": "flashback", "fb": fb.view()})
 
     # ---- show control --------------------------------------------------
@@ -103,16 +106,61 @@ class Hub:
         await self.push_state()
 
     def new_flashback(self, scene: str, caption: str, source: str, force: bool = False,
-                      cooldown: float = 0) -> Flashback | None:
+                      cooldown: float = 0, age: int = 0) -> Flashback | None:
         """Register a scene. Returns None when the cooldown rejects it."""
         t = time.monotonic()
         if not force and t - self._last_call < cooldown:
             return None
         self._last_call = t
-        fb = Flashback(id=next(self._ids), scene=scene.strip(), caption=caption.strip(), source=source)
+        fb = Flashback(id=next(self._ids), scene=scene.strip(), caption=caption.strip(), source=source,
+                      age=age if 0 < age < 100 else 0)
         if source == "live" and self.last_speech_ms and fb.t_call - self.last_speech_ms < 15000:
             fb.t_speech = self.last_speech_ms
         self.log = (self.log + [fb])[-60:]
+        return fb
+
+    def showable(self) -> list[Flashback]:
+        """Flashbacks that have an image (in log order), for replay / prev / next."""
+        return [f for f in self.log if f.url and f.status in ("ready", "shown", "dropped")]
+
+    async def show(self, fb: Flashback) -> None:
+        """Put an already generated image on the stage (operator's choice beats images still drawing)."""
+        self.epoch += 1               # in-flight images must not replace what the operator picked
+        if not self.on:
+            self.on = True
+        self.current = fb
+        if fb.status == "dropped":
+            fb.status = "ready"
+        await self.to_stage({"type": "image", "id": fb.id, "url": fb.url, "caption": fb.caption})
+        await self.push_flashback(fb)
+        await self.push_state()
+
+    async def step(self, delta: int) -> None:
+        """Previous (-1) / next (+1) generated image; from a black screen both start at the latest."""
+        items = self.showable()
+        if not items:
+            return
+        ids = [f.id for f in items]
+        if self.current is None or self.current.id not in ids:
+            target = items[-1]
+        else:
+            i = ids.index(self.current.id) + delta
+            if i < 0 or i >= len(items):
+                return
+            target = items[i]
+        await self.show(target)
+
+    async def remove(self, fb_id: int) -> Flashback | None:
+        """Delete a card from the log; if it is on the stage, the stage goes black."""
+        fb = self.get(fb_id)
+        if not fb:
+            return None
+        self.log.remove(fb)
+        await self.to_control({"type": "removed", "id": fb_id})
+        if self.current is fb:
+            self.current = None
+            await self.to_stage({"type": "clear"})
+            await self.push_state()
         return fb
 
     def get(self, fb_id: int) -> Flashback | None:

@@ -29,6 +29,7 @@ export default function Control() {
           return i < 0 ? [...l, msg.fb].slice(-60) : l.map((f) => (f.id === msg.fb.id ? msg.fb : f));
         });
       }
+      else if (msg.type === "removed") setLog((l) => l.filter((f) => f.id !== msg.id));
     }, setConnected);
     sock.current = s;
 
@@ -76,8 +77,19 @@ export default function Control() {
 
         <section className="col">
           <div className="card">
-            <h2>Flashbacks</h2>
-            <FlashbackLog log={log} current={state.current?.id} />
+            <div className="log-head">
+              <h2>Flashbacks</h2>
+              <div className="step">
+                <button className="btn ghost" title={`previous image · ${snap.settings.keys_prev.join(" / ")}`}
+                  onClick={() => sock.current?.send({ type: "step", delta: -1 })}>◀ prev</button>
+                <button className="btn ghost" title={`next image · ${snap.settings.keys_next.join(" / ")}`}
+                  onClick={() => sock.current?.send({ type: "step", delta: 1 })}>next ▶</button>
+              </div>
+            </div>
+            <p className="muted small">Click an image to put it on the stage again.</p>
+            <FlashbackLog log={log} current={state.current?.id}
+              onShow={(id) => sock.current?.send({ type: "show", id })}
+              onRemove={(id) => api.remove(id).catch((e) => setError(String(e)))} />
           </div>
         </section>
 
@@ -219,21 +231,26 @@ function ManualScene() {
 
 function ms(v: number | null) { return v == null ? "–" : `${(v / 1000).toFixed(1)}s`; }
 
-function FlashbackLog({ log, current }: { log: Flashback[]; current?: number }) {
+function FlashbackLog({ log, current, onShow, onRemove }: {
+  log: Flashback[]; current?: number; onShow: (id: number) => void; onRemove: (id: number) => void;
+}) {
   if (!log.length) return <p className="muted">No flashbacks yet. Turn Flashback ON and tell a story, or type a scene.</p>;
   return (
     <ul className="log">
       {[...log].reverse().map((f) => (
-        <li key={f.id} className={f.id === current ? "current" : ""}>
+        <li key={f.id} className={`${f.id === current ? "current" : ""} ${f.url ? "pickable" : ""}`}
+          onClick={f.url ? () => onShow(f.id) : undefined} title={f.url ? "show on stage" : undefined}>
           {f.url ? <img src={f.url} alt="" /> : <div className="thumb">{f.status === "drawing" ? "…" : "×"}</div>}
           <div>
             <div className="scene">{f.caption && <b>{f.caption} · </b>}{f.scene}</div>
             <div className="muted small">
-              #{f.id} {f.source} · <span className={`st ${f.status}`}>{f.status}</span>
+              #{f.id} {f.source}{f.age > 0 && <b> · age {f.age}</b>} · <span className={`st ${f.status}`}>{f.status}</span>
               {" · "}detect {ms(f.lat.detect)} · image {ms(f.lat.image)} · <b>total {ms(f.lat.total)}</b>
             </div>
             {f.error && <div className="error small">{f.error}</div>}
           </div>
+          <button className="del" title="delete"
+            onClick={(e) => { e.stopPropagation(); onRemove(f.id); }}>×</button>
         </li>
       ))}
     </ul>
@@ -312,6 +329,12 @@ function Setup({ snap, onRefs, onSettings }: {
       <label>Clicker keys: OFF + black screen</label>
       <input value={s.keys_clear.join(", ")}
         onChange={(e) => set("keys_clear", e.target.value.split(",").map((k) => k.trim()).filter(Boolean))} />
+      <label>Clicker keys: previous image</label>
+      <input value={s.keys_prev.join(", ")}
+        onChange={(e) => set("keys_prev", e.target.value.split(",").map((k) => k.trim()).filter(Boolean))} />
+      <label>Clicker keys: next image</label>
+      <input value={s.keys_next.join(", ")}
+        onChange={(e) => set("keys_next", e.target.value.split(",").map((k) => k.trim()).filter(Boolean))} />
       <KeyProbe />
 
       <div className="row">

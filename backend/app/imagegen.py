@@ -18,7 +18,7 @@ from PIL import Image
 
 from . import config, mock
 from .hub import Flashback, hub, now_ms
-from .prompts import image_prompt, ref_prompt, short_prompt
+from .prompts import image_prompt, ref_prompt, short_prompt, with_age
 
 log = logging.getLogger("imagegen")
 
@@ -175,7 +175,7 @@ async def draw(fb: Flashback) -> None:
         t0 = time.monotonic()
         try:
             try:
-                data = await generate(s, fb.scene)
+                data = await generate(s, with_age(fb.scene, fb.age))
             except Exception as e:  # noqa: BLE001
                 # keep the show going: placeholder with the scene, error visible on the control page
                 log.warning("%s image failed: %s", s.image_provider, str(e)[:300])
@@ -189,6 +189,8 @@ async def draw(fb: Flashback) -> None:
             return
         log.info("image %d (%s) in %.2fs", fb.id, s.image_provider, time.monotonic() - t0)
     fb.t_image = now_ms()
+    if fb not in hub.log:             # deleted while drawing
+        return
     ext = "jpg" if data[:3] == b"\xff\xd8\xff" else "png"
     name = f"{fb.id:05d}-{uuid.uuid4().hex[:6]}.{ext}"
     Path(config.IMAGES / name).write_bytes(data)

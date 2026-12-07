@@ -38,10 +38,10 @@ Stage page (projector, fullscreen) ◀──ws /ws/stage── {image url}/{clea
 |---|---|
 | `backend/app/main.py` | REST `/api/state`, `/api/settings`, `/api/refs`, `/api/toggle`, `/api/clear`, `/api/scene`; WebSockets; serves the built SPA |
 | `backend/app/live.py` | `LiveRunner`: one session while a control page streams the mic. `LIVE_MODE=auto` tries Live on every mic start, falls back to phrase mode on HTTP 403/404. Tool `show_flashback(scene, caption)` |
-| `backend/app/phrases.py` | Phrase mode: `Segmenter` (energy VAD, ported from voice-translator) + one `generate_content` per phrase with JSON schema `{transcript, scene, caption}` and the story so far as context |
+| `backend/app/phrases.py` | Phrase mode: `Segmenter` (energy VAD, ported from voice-translator) + one `generate_content` per phrase with JSON schema `{transcript, scene, age, caption}` and the story so far as context |
 | `backend/app/imagegen.py` | Image providers: `gemini` (Nano Banana), `cloudflare` (Workers AI FLUX.2 klein / flux-1-schnell), `local` (`local-gen/`), `placeholder`. Latest wins, max 2 in flight. **Any failure → placeholder + error shown**, the show never stops |
-| `backend/app/prompts.py` | System instruction (scene extraction rules), style presets, image prompts per provider (`image_prompt`, `ref_prompt`, `short_prompt` for 77-token CLIP) |
-| `backend/app/hub.py` | Show state (ON/OFF, epoch for dropping stale images), sockets, flashback log with timings (detect / image / total) |
+| `backend/app/prompts.py` | System instruction (scene extraction rules), style presets, `with_age` (comedian's age in the scene: "10th grade" → 16, prefixed to the scene), image prompts per provider (`image_prompt`, `ref_prompt`, `short_prompt` for 77-token CLIP) |
+| `backend/app/hub.py` | Show state (ON/OFF, epoch for dropping stale images), sockets, flashback log with timings (detect / image / total); `show(fb)` replays a generated image, `step(±1)` prev/next (clicker keys `keys_prev` / `keys_next`, click in the control log); `remove(id)` = × on a card (deletes the image file, blacks the stage if it was showing) |
 | `backend/app/config.py` | Env + `Settings` persisted in `/data/settings.json` (style, language, name, looks, cooldown, aspect, image_provider, clicker keys) |
 | `backend/app/mock.py` | Placeholder image (gradient + scene text) |
 | `backend/bench.py` | `--scene "..."` image only; `WAV` Live only; `--app WAV` streams a WAV through the running app like the control page |
@@ -100,6 +100,8 @@ docker compose exec app python bench.py --scene "The comedian ..."   # one image
 
 ## Gotchas
 
+- On this server the app is published on port **3060** (`PORT` in `.env`), not 8080; compose is `docker-compose` (v1 binary).
+- Free image APIs (checked 2026-12-07): Gemini image models 429 on the free key, Imagen not listed; fal.ai has no free credits (owner asked to remove it); Alibaba Model Studio: one-off ~10–50 images (Singapore region). Cloudflare stays the free option.
 - Don't `pkill -f <name>` / `pgrep -f` with a script name — it matches and kills your own shell. Kill by PID
   (`ss -ltnp | grep :7860`).
 - Files in `data/` are created by the container as root: delete them via `docker compose exec app rm ...`.
