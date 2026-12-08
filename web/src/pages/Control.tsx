@@ -107,7 +107,7 @@ const PROVIDERS: { id: string; label: string; hint: (s: Snapshot) => string }[] 
   { id: "openai", label: "Picasso", hint: () => "best quality · ~5 s · paid" },
   { id: "gemini", label: "Da Vinci", hint: () => "high quality · paid" },
   { id: "cloudflare", label: "Van Gogh", hint: () => "free · daily limit · ~6–10 s" },
-  { id: "local", label: "Rembrandt", hint: () => "own GPU computer" },
+  // hidden for now (owner, 2026-12-08): { id: "local", label: "Rembrandt", hint: () => "own GPU computer" },
   { id: "placeholder", label: "Malevich", hint: () => "text card, no drawing" },
 ];
 

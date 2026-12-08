@@ -105,7 +105,7 @@ docker compose exec app python bench.py --scene "The comedian ..."   # one image
   Google ToS (account ban risk) and is slow/fragile. Use Cloudflare / local GPU / paid key instead.
 - Image generator is switchable on the control page (owner's request). Shown as painter names, no vendor names anywhere
   in the UI or its error texts (friend's request: guests shouldn't see which APIs are used): Picasso = OpenAI,
-  Da Vinci = Gemini, Van Gogh = Cloudflare, Rembrandt = local GPU, Malevich = placeholder (`config.PAINTERS`,
+  Da Vinci = Gemini, Van Gogh = Cloudflare, Rembrandt = local GPU (button hidden for now, uncomment in Control.tsx), Malevich = placeholder (`config.PAINTERS`,
   `hub.public_error`).
 
 ## Gotchas
