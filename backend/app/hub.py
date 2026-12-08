@@ -13,6 +13,18 @@ def now_ms() -> int:
     return int(time.time() * 1000)
 
 
+def public_error(e: object) -> str:
+    """Short error for the control page without vendor/model names (details go to the server log)."""
+    m = str(e)
+    if "503" in m or "UNAVAILABLE" in m or "overloaded" in m.lower():
+        return "speech service busy, retrying on the next phrase"
+    if "429" in m or "RESOURCE_EXHAUSTED" in m:
+        return "speech service quota exceeded"
+    if "timeout" in m.lower():
+        return "speech service timeout"
+    return "speech recognition failed (see server log)"
+
+
 @dataclass
 class Flashback:
     id: int

@@ -5,7 +5,7 @@ import { LiveSocket, keyName } from "../lib/ws";
 
 const LANGS = { hy: "Հայերեն (Armenian)", ru: "Русский", en: "English" };
 const LIVE_LABEL: Record<string, string> = {
-  idle: "mic off", connecting: "connecting…", live: "Gemini live", phrases: "phrase mode (free)",
+  idle: "mic off", connecting: "connecting…", live: "listening (live)", phrases: "listening",
   error: "error", mock: "mock mode",
 };
 
@@ -55,10 +55,10 @@ export default function Control() {
         <span className={`pill ${state.live === "live" || state.live === "phrases" ? "ok" : state.live === "error" ? "bad" : ""}`}
           title={state.live_error}>{LIVE_LABEL[state.live] ?? state.live}</span>
         <span className={`pill ${state.stage_screens ? "ok" : "bad"}`}>screens: {state.stage_screens}</span>
-        {snap.mock && <span className="pill warn" title="No GEMINI_API_KEY or MOCK=1">MOCK</span>}
+        {snap.mock && <span className="pill warn" title="no API key or MOCK=1">MOCK</span>}
         <a className="btn ghost" href="/stage" target="_blank">open stage ↗</a>
       </header>
-      {state.live_error && <div className="error">Gemini: {state.live_error}</div>}
+      {state.live_error && <div className="error">Speech: {state.live_error}</div>}
 
       <div className="grid">
         <section className="col">
@@ -71,7 +71,7 @@ export default function Control() {
           <ManualScene />
           <div className="card">
             <h2>Transcript</h2>
-            <div className="transcript">{transcript || <span className="muted">speech appears here when Gemini is live</span>}</div>
+            <div className="transcript">{transcript || <span className="muted">speech appears here while the mic is on</span>}</div>
           </div>
         </section>
 
@@ -103,11 +103,12 @@ export default function Control() {
 }
 
 const PROVIDERS: { id: string; label: string; hint: (s: Snapshot) => string }[] = [
-  { id: "gemini", label: "Gemini", hint: (s) => `Nano Banana · ${s.models.image} · needs billing` },
-  { id: "openai", label: "OpenAI", hint: (s) => `${s.models.openai} · paid, ~7 s` },
-  { id: "cloudflare", label: "Cloudflare", hint: (s) => `${s.models.cloudflare} · free 10k neurons/day` },
-  { id: "local", label: "Local GPU", hint: (s) => s.models.local || "set LOCAL_IMAGE_URL" },
-  { id: "placeholder", label: "Placeholder", hint: () => "text card, no AI" },
+  // painter names instead of vendor names: the audience / guests shouldn't see which APIs are used
+  { id: "openai", label: "Picasso", hint: () => "best quality · ~5 s · paid" },
+  { id: "gemini", label: "Da Vinci", hint: () => "high quality · paid" },
+  { id: "cloudflare", label: "Van Gogh", hint: () => "free · daily limit · ~6–10 s" },
+  { id: "local", label: "Rembrandt", hint: () => "own GPU computer" },
+  { id: "placeholder", label: "Malevich", hint: () => "text card, no drawing" },
 ];
 
 function ProviderPanel({ snap, onSettings }: { snap: Snapshot; onSettings: (s: Settings) => void }) {
@@ -199,7 +200,7 @@ function MicPanel({ sock, on }: { sock: React.RefObject<LiveSocket | null>; on: 
       <div className="meter"><div style={{ width: `${running ? pct : 0}%` }} className={stats.voiced ? "voiced" : ""} /></div>
       <div className="muted small">
         {!running ? "mic is off" : !on ? "listening, not sending (Flashback OFF)"
-          : stats.sending ? "● sending speech to Gemini" : "silence — not sending"}
+          : stats.sending ? "● sending speech" : "silence — not sending"}
       </div>
       {err && <div className="error">{err}</div>}
     </div>
@@ -340,7 +341,6 @@ function Setup({ snap, onRefs, onSettings }: {
 
       <div className="row">
         <button className="primary" disabled={saved} onClick={save}>{saved ? "Saved" : "Save"}</button>
-        <span className="muted small">live: {snap.models.live} · image: {snap.models.image}</span>
       </div>
       {err && <div className="error">{err}</div>}
     </div>

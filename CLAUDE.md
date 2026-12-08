@@ -84,7 +84,10 @@ docker compose exec app python bench.py --scene "The comedian ..."   # one image
 
 ## Measured numbers
 
-- Phrase mode: scene ≈1.3–1.8 s after the phrase ends (includes 0.6 s VAD pause). Armenian transcription is decent
+- Speech recognition (2026-12-08, synthetic Armenian, word error rate): `gpt-transcribe` 4% 0.7 s, gpt-4o-transcribe 10%,
+  gpt-4o-mini-transcribe 17%, gemini-2.5-flash 18%, gemini-3.5-flash-lite 20% 2.8 s; gemini-3.5/3.8-flash 503/timeouts.
+  So phrase mode now = `ASR_MODEL` (OpenAI) transcribes → Gemini gets text only → scene ≈1.2–1.7 s after the phrase.
+- Phrase mode (before ASR_MODEL): scene ≈1.3–1.8 s after the phrase ends (includes 0.6 s VAD pause). Armenian transcription is decent
   (synthetic test voice sometimes misheard).
 - Cloudflare flux-2-klein-4b: 6–10 s per image (varies a lot); flux-1-schnell 2–7 s but no reference photos.
 - So phrase→screen today ≈10–11 s with Cloudflare. The 2.5 s target needs Live API + a fast generator (local GPU
@@ -100,7 +103,10 @@ docker compose exec app python bench.py --scene "The comedian ..."   # one image
   transcription. Phrase mode uses JSON schema output — function calling there didn't fire with flash-lite.
 - Owner asked about using the AI Studio **playground** for free images: declined — automating the website breaks
   Google ToS (account ban risk) and is slow/fragile. Use Cloudflare / local GPU / paid key instead.
-- Image generator is switchable on the control page (owner's request): Gemini / Cloudflare / Local GPU / Placeholder.
+- Image generator is switchable on the control page (owner's request). Shown as painter names, no vendor names anywhere
+  in the UI or its error texts (friend's request: guests shouldn't see which APIs are used): Picasso = OpenAI,
+  Da Vinci = Gemini, Van Gogh = Cloudflare, Rembrandt = local GPU, Malevich = placeholder (`config.PAINTERS`,
+  `hub.public_error`).
 
 ## Gotchas
 

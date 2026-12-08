@@ -212,8 +212,11 @@ async def draw(fb: Flashback) -> None:
             except Exception as e:  # noqa: BLE001
                 # keep the show going: placeholder with the scene, error visible on the control page
                 log.warning("%s image failed: %s", s.image_provider, str(e)[:300])
-                fb.error = ("Gemini image models need billing on the API key" if _no_free_quota(e)
-                            else f"{s.image_provider}: {str(e)[:300]}") + " — placeholder shown"
+                # details stay in the server log; the control page shows only the painter name
+                painter = config.PAINTERS.get(s.image_provider, s.image_provider)
+                why = ("no paid quota" if _no_free_quota(e) else "flagged by the content filter"
+                       if "flagged" in str(e) or "safety" in str(e).lower() else "failed")
+                fb.error = f"{painter}: {why} — placeholder shown"
                 data = await mock.image(fb.scene, s.style)
         except Exception as e:  # noqa: BLE001 - shown to the operator
             log.exception("image failed")

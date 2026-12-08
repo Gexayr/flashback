@@ -10,7 +10,7 @@ import logging
 import os
 
 from . import config, imagegen
-from .hub import hub, now_ms
+from .hub import hub, now_ms, public_error
 from .phrases import PHRASE_MODEL, PhraseEngine
 from .prompts import system_instruction
 
@@ -131,7 +131,7 @@ class LiveRunner:
 
     # ---- internals -----------------------------------------------------
     async def _status(self, status: str, error: str = "") -> None:
-        hub.live_status, hub.live_error = status, error
+        hub.live_status, hub.live_error = status, error and public_error(error)
         await hub.push_state()
 
     async def _run(self) -> None:

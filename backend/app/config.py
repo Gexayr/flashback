@@ -29,6 +29,8 @@ OPENAI_IMAGE_MODEL = os.environ.get("OPENAI_IMAGE_MODEL", "gpt-image-2.6-flare")
 OPENAI_IMAGE_QUALITY = os.environ.get("OPENAI_IMAGE_QUALITY", "low")  # low | medium | high
 LOCAL_IMAGE_URL = os.environ.get("LOCAL_IMAGE_URL", "").strip().rstrip("/")  # e.g. http://192.168.1.50:7860
 
+PAINTERS = {"openai": "Picasso", "gemini": "Da Vinci", "cloudflare": "Van Gogh", "local": "Rembrandt",
+            "placeholder": "Malevich"}
 PROVIDERS = ("gemini", "openai", "cloudflare", "local", "placeholder")
 
 

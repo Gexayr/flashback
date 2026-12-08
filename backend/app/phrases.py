@@ -3,6 +3,10 @@
 Audio is cut into phrases by an energy VAD (Segmenter, from voice-translator), each phrase goes as a WAV
 to a regular Gemini model with the `show_flashback` tool plus the story so far as context.
 Slower than Live by ~0.5-1 s, but works on the free tier.
+
+If ASR_MODEL is set (default gpt-transcribe when OPENAI_API_KEY exists) the phrase is first transcribed by
+OpenAI — on Armenian it is far better (word error rate 4% vs 20% for flash-lite, 0.7 s) — and Gemini gets
+only the text to pick the scene.
 """
 from __future__ import annotations
 
@@ -16,13 +20,14 @@ import wave
 import numpy as np
 
 from . import config, imagegen
-from .hub import hub, now_ms
+from .hub import hub, now_ms, public_error
 from .prompts import system_instruction
 
 log = logging.getLogger("phrases")
 
 PHRASE_MODEL = os.environ.get("PHRASE_MODEL", "gemini-3.5-flash-lite")
 PAUSE = float(os.environ.get("PHRASE_PAUSE", "0.6"))     # silence that ends a phrase, s
+ASR_MODEL = os.environ.get("ASR_MODEL", "gpt-transcribe" if config.OPENAI_API_KEY else "").strip()
 MAX_LEN = float(os.environ.get("PHRASE_MAX_LEN", "8"))   # force a cut, s
 MIN_LEN = 0.8                                            # shorter phrases are ignored (coughs, "ok")
 SR, FRAME = 16000, 320                                   # 20 ms frames
@@ -97,6 +102,21 @@ previous phrases, and you answer with JSON instead of calling a function:
 - "caption": 2-5 word punchy title in the comedian's language, or "".
 """
 
+async def transcribe(audio: np.ndarray, language: str, context: str) -> str:
+    """OpenAI speech-to-text for one phrase; the last sentences go as a prompt (names, slang, spelling)."""
+    import httpx
+    data = {"model": ASR_MODEL, "language": language}
+    if context:
+        data["prompt"] = context[-400:]
+    async with httpx.AsyncClient(timeout=15) as c:
+        r = await c.post("https://api.openai.com/v1/audio/transcriptions",
+                         headers={"Authorization": f"Bearer {config.OPENAI_API_KEY}"},
+                         data=data, files={"file": ("phrase.wav", to_wav(audio), "audio/wav")})
+    if r.status_code != 200:
+        raise RuntimeError(f"transcription {r.status_code}: {r.text[:200]}")
+    return str(r.json().get("text", "")).strip()
+
+
 def _int(v) -> int:
     try:
         return int(v)
@@ -160,13 +180,21 @@ class PhraseEngine:
     async def _process(self, audio: np.ndarray, t_end: int) -> None:
         from google.genai import types
         self.inflight += 1
+        heard = ""
         try:
             s = config.Settings.load()
             story = " ".join(self.context[-8:]) or "(start of the story)"
+            if ASR_MODEL:
+                heard = await transcribe(audio, s.language, " ".join(self.context[-3:]))
+                if not heard:
+                    return
+                clip = [f"Story so far: {story}\n\nNew phrase (already transcribed, copy it to transcript): {heard}"]
+            else:
+                clip = [f"Story so far: {story}\n\nNew clip:",
+                        types.Part.from_bytes(data=to_wav(audio), mime_type="audio/wav")]
             r = await imagegen.client().aio.models.generate_content(
                 model=PHRASE_MODEL,
-                contents=[f"Story so far: {story}\n\nNew clip:",
-                          types.Part.from_bytes(data=to_wav(audio), mime_type="audio/wav")],
+                contents=clip,
                 config=types.GenerateContentConfig(
                     system_instruction=system_instruction(s) + PHRASE_RULES,
                     response_mime_type="application/json",
@@ -175,7 +203,7 @@ class PhraseEngine:
                 ))
         except Exception as e:  # noqa: BLE001
             log.warning("phrase failed: %s", e)
-            hub.live_error = str(e)[:300]
+            hub.live_error = public_error(e)
             await hub.push_state()
             return
         finally:
@@ -189,7 +217,7 @@ class PhraseEngine:
         except ValueError:
             log.warning("bad JSON from model: %r", (r.text or "")[:200])
             return
-        text = str(out.get("transcript", "")).strip()
+        text = heard or str(out.get("transcript", "")).strip()
         scene = str(out.get("scene", "")).strip()
         log.info("phrase %.1fs -> %.2fs | %s | scene: %s", len(audio) / SR, (now_ms() - t_end) / 1000, text, scene)
         if text:
