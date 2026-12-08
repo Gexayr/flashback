@@ -83,6 +83,33 @@ def image_prompt(s: Settings, scene: str, n_refs: int) -> str:
             f"main character large and clearly visible. Absolutely no text, letters or captions in the image.")
 
 
+def openai_prompt(s: Settings, scene: str, age: int, n_refs: int) -> str:
+    """gpt-image: style first and repeated, explicit age change. With a reference photo the model tends to copy
+    the photo (adult face, photo-realism), so it is told to redraw the person, not to paste the photo."""
+    who = s.comedian_name or "the comedian"
+    looks = f" ({s.comedian_notes.strip()})" if s.comedian_notes.strip() else ""
+    style = style_text(s)
+    a = age_text(age)
+    if n_refs:
+        person = (f"The attached photo(s) are ONLY a face reference for the main character, {who}{looks}. "
+                  f"Do not copy the photo: redraw this person completely in the art style, keeping the face "
+                  f"recognisable (face shape, eyes, nose, eyebrows, hairline). ")
+    else:
+        person = f"Main character: {who}{looks}. "
+    if a:
+        young = ("round chubby cheeks, big eyes, small nose, smooth skin, no stubble, child-sized head and body"
+                 if age <= 12 else "youthful smooth face, no stubble, slimmer teenage face and body"
+                 if age <= 19 else "")
+        person += (f"IMPORTANT — AGE: in this scene the main character is {a}, NOT the adult from the photo. "
+                   f"De-age the character: draw how this person looked at {age}" + (f" ({young})" if young else "") +
+                   f", keeping only family resemblance (eyes, eyebrows, nose shape, hair). Age-appropriate clothes. ")
+    return (f"Art style: {style}. Not a photograph, not photorealistic.\n"
+            f"{person}\n"
+            f"Scene: {scene}\n"
+            f"Wide 16:9 composition for a stage screen, main character large and clearly visible. "
+            f"No text, letters or captions. Remember the style: {style}.")
+
+
 def ref_prompt(s: Settings, scene: str, n_refs: int) -> str:
     """For models that take reference photos by index (FLUX.2 on Cloudflare)."""
     who = s.comedian_name or "the comedian"

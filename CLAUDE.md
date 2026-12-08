@@ -39,7 +39,7 @@ Stage page (projector, fullscreen) ◀──ws /ws/stage── {image url}/{clea
 | `backend/app/main.py` | REST `/api/state`, `/api/settings`, `/api/refs`, `/api/toggle`, `/api/clear`, `/api/scene`; WebSockets; serves the built SPA |
 | `backend/app/live.py` | `LiveRunner`: one session while a control page streams the mic. `LIVE_MODE=auto` tries Live on every mic start, falls back to phrase mode on HTTP 403/404. Tool `show_flashback(scene, caption)` |
 | `backend/app/phrases.py` | Phrase mode: `Segmenter` (energy VAD, ported from voice-translator) + one `generate_content` per phrase with JSON schema `{transcript, scene, age, caption}` and the story so far as context |
-| `backend/app/imagegen.py` | Image providers: `gemini` (Nano Banana), `cloudflare` (Workers AI FLUX.2 klein / flux-1-schnell), `local` (`local-gen/`), `placeholder`. Latest wins, max 2 in flight. **Any failure → placeholder + error shown**, the show never stops |
+| `backend/app/imagegen.py` | Image providers: `gemini` (Nano Banana), `openai` (gpt-image), `cloudflare` (Workers AI FLUX.2 klein / flux-1-schnell), `local` (`local-gen/`), `placeholder`. Latest wins, max 2 in flight. **Any failure → placeholder + error shown**, the show never stops |
 | `backend/app/prompts.py` | System instruction (scene extraction rules), style presets, `with_age` (comedian's age in the scene: "10th grade" → 16, prefixed to the scene), image prompts per provider (`image_prompt`, `ref_prompt`, `short_prompt` for 77-token CLIP) |
 | `backend/app/hub.py` | Show state (ON/OFF, epoch for dropping stale images), sockets, flashback log with timings (detect / image / total); `show(fb)` replays a generated image, `step(±1)` prev/next (clicker keys `keys_prev` / `keys_next`, click in the control log); `remove(id)` = × on a card (deletes the image file, blacks the stage if it was showing) |
 | `backend/app/config.py` | Env + `Settings` persisted in `/data/settings.json` (style, language, name, looks, cooldown, aspect, image_provider, clicker keys) |
@@ -73,8 +73,12 @@ docker compose exec app python bench.py --scene "The comedian ..."   # one image
   "limit: 0". So scenes go through **phrase mode** (works, free) and Gemini images need billing (Prepay, min $5,
   ~$0.04/image). After billing, Live and Nano Banana should start working with no code change (auto mode).
 - Cloudflare (`CF_ACCOUNT_ID`, `CF_API_TOKEN`): copied from `/var/www/epic-bot/.env` (same owner; token template
-  "Workers AI"). Free 10k neurons/day **shared with epic-bot** (which uses flux-1-schnell). Current provider on the
-  control page: Cloudflare.
+  "Workers AI"). Free 10k neurons/day **shared with epic-bot** (which uses flux-1-schnell).
+  Current provider on the control page: OpenAI (since 2026-12-07).
+- `OPENAI_API_KEY`: the key the owner pasted in chat (had no credits at first, works since 2026-12-07 — topped up).
+  A second working key is in the owner's n8n (container `n8n-n8n-1`, credential "OpenAi account"; export with
+  `n8n export:credentials --all --decrypted`). Balance can't be read with a secret key (needs browser session / admin key).
+  Provider `openai`: `gpt-image-2.6-flare`, quality low, 1280x720 (smallest allowed for 16:9) → ~5–7 s, ~$0.017/image with 1 photo; photos (384px, max 2) go to `/images/edits`; own prompt `openai_prompt` (style first, explicit age).
 - `LOCAL_IMAGE_URL`: empty until the GPU PC runs `local-gen/`.
 - The Oracle server (`ssh root@129.159.7.29`) has no image-generation project — already checked.
 

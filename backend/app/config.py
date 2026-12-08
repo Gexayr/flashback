@@ -24,14 +24,18 @@ CF_ACCOUNT_ID = os.environ.get("CF_ACCOUNT_ID", "").strip()
 CF_API_TOKEN = os.environ.get("CF_API_TOKEN", "").strip()
 CF_IMAGE_MODEL = os.environ.get("CF_IMAGE_MODEL", "@cf/black-forest-labs/flux-2-klein-4b")
 CF_IMAGE_WIDTH = int(os.environ.get("CF_IMAGE_WIDTH", "1024"))  # cost ~ number of 512px tiles
+OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "").strip()
+OPENAI_IMAGE_MODEL = os.environ.get("OPENAI_IMAGE_MODEL", "gpt-image-2.6-flare")
+OPENAI_IMAGE_QUALITY = os.environ.get("OPENAI_IMAGE_QUALITY", "low")  # low | medium | high
 LOCAL_IMAGE_URL = os.environ.get("LOCAL_IMAGE_URL", "").strip().rstrip("/")  # e.g. http://192.168.1.50:7860
 
-PROVIDERS = ("gemini", "cloudflare", "local", "placeholder")
+PROVIDERS = ("gemini", "openai", "cloudflare", "local", "placeholder")
 
 
 def provider_ready() -> dict[str, bool]:
     return {
         "gemini": bool(API_KEY) and os.environ.get("MOCK", "0") != "1",
+        "openai": bool(OPENAI_API_KEY),
         "cloudflare": bool(CF_ACCOUNT_ID and CF_API_TOKEN),
         "local": bool(LOCAL_IMAGE_URL),
         "placeholder": True,
@@ -47,7 +51,7 @@ class Settings:
     comedian_notes: str = ""      # e.g. "bald, beard, glasses" — helps consistency
     cooldown: float = 4.0         # min seconds between two flashbacks
     aspect_ratio: str = "16:9"
-    image_provider: str = "gemini"  # gemini | cloudflare | local | placeholder
+    image_provider: str = "gemini"  # gemini | openai | cloudflare | local | placeholder
     keys_toggle: list[str] = field(default_factory=lambda: ["PageDown", "ArrowRight", "Space", "b", "B"])
     keys_clear: list[str] = field(default_factory=lambda: ["PageUp", "ArrowLeft", "Escape"])
     keys_prev: list[str] = field(default_factory=lambda: ["ArrowUp", "["])

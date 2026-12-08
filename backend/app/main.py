@@ -42,12 +42,12 @@ async def handle_key(key: str) -> None:
         await hub.step(1)
 
 
-async def manual_scene(scene: str, caption: str = "") -> int:
+async def manual_scene(scene: str, caption: str = "", age: int = 0) -> int:
     if not scene.strip():
         raise HTTPException(400, "empty scene")
     if not hub.on:
         await set_on(True)
-    fb = hub.new_flashback(scene, caption, "manual", force=True)
+    fb = hub.new_flashback(scene, caption, "manual", force=True, age=age)
     imagegen.spawn(fb)
     return fb.id
 
@@ -71,6 +71,7 @@ class SettingsIn(BaseModel):
 class SceneIn(BaseModel):
     scene: str
     caption: str = ""
+    age: int = 0  # comedian's age in the scene, 0 = now
 
 
 class ToggleIn(BaseModel):
@@ -85,6 +86,7 @@ async def get_state():
         "refs": imagegen.list_refs(),
         "mock": config.MOCK,
         "models": {"live": config.LIVE_MODEL, "image": config.IMAGE_MODEL, "cloudflare": config.CF_IMAGE_MODEL,
+                   "openai": config.OPENAI_IMAGE_MODEL,
                    "local": config.LOCAL_IMAGE_URL},
         "providers": config.provider_ready(),
         "state": hub.state(),
@@ -164,7 +166,7 @@ async def step(delta: int):
 
 @app.post("/api/scene")
 async def scene(body: SceneIn):
-    return {"id": await manual_scene(body.scene, body.caption)}
+    return {"id": await manual_scene(body.scene, body.caption, body.age)}
 
 
 # ---- WebSockets ------------------------------------------------------------

@@ -14,7 +14,7 @@ export type ShowState = {
 };
 export type Snapshot = {
   settings: Settings; styles: string[]; refs: string[]; mock: boolean;
-  models: { live: string; image: string; cloudflare: string; local: string };
+  models: { live: string; image: string; cloudflare: string; openai: string; local: string };
   providers: Record<string, boolean>; state: ShowState; log: Flashback[];
 };
 

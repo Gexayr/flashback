@@ -104,6 +104,7 @@ export default function Control() {
 
 const PROVIDERS: { id: string; label: string; hint: (s: Snapshot) => string }[] = [
   { id: "gemini", label: "Gemini", hint: (s) => `Nano Banana · ${s.models.image} · needs billing` },
+  { id: "openai", label: "OpenAI", hint: (s) => `${s.models.openai} · paid, ~7 s` },
   { id: "cloudflare", label: "Cloudflare", hint: (s) => `${s.models.cloudflare} · free 10k neurons/day` },
   { id: "local", label: "Local GPU", hint: (s) => s.models.local || "set LOCAL_IMAGE_URL" },
   { id: "placeholder", label: "Placeholder", hint: () => "text card, no AI" },

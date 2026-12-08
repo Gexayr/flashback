@@ -1,5 +1,5 @@
 """Image generation with reference photos. Providers (switch on the control page):
-gemini (Nano Banana), cloudflare (Workers AI FLUX.2 klein), local (local-gen/ service on a GPU machine),
+gemini (Nano Banana), openai (gpt-image), cloudflare (Workers AI FLUX.2 klein), local (local-gen/ service on a GPU machine),
 placeholder. If the chosen provider fails, a placeholder with the scene text keeps the show going.
 
 Latest wins: a finished image is shown only if no newer flashback has been shown meanwhile
@@ -18,7 +18,7 @@ from PIL import Image
 
 from . import config, mock
 from .hub import Flashback, hub, now_ms
-from .prompts import image_prompt, ref_prompt, short_prompt, with_age
+from .prompts import image_prompt, openai_prompt, ref_prompt, short_prompt, with_age
 
 log = logging.getLogger("imagegen")
 
@@ -130,6 +130,36 @@ def _cf_result(r) -> bytes:
     return base64.b64decode(img)
 
 
+async def _openai_image(s: config.Settings, scene: str, age: int) -> bytes:
+    """gpt-image: with reference photos -> /images/edits (photos as input images), else /images/generations."""
+    import base64
+
+    import httpx
+    if not config.OPENAI_API_KEY:
+        raise RuntimeError("OpenAI not configured: set OPENAI_API_KEY in .env")
+    a, b = (int(x) for x in s.aspect_ratio.split(":"))
+    # smallest sizes the model accepts (min pixel budget); 1280x720: ~446 output tokens vs 664 at 1536x1024
+    size = "1280x720" if a > b else "720x1280" if a < b else "1024x1024"
+    refs = _ref_jpegs(384, 2)  # input tokens grow with photo size: 384px ~430 tokens, 768px ~770
+    params = {"model": config.OPENAI_IMAGE_MODEL, "prompt": openai_prompt(s, scene, age, len(refs)), "size": size,
+              "quality": config.OPENAI_IMAGE_QUALITY, "output_format": "jpeg", "n": "1"}
+    auth = {"Authorization": f"Bearer {config.OPENAI_API_KEY}"}
+    async with httpx.AsyncClient(timeout=120) as c:
+        if refs:
+            files = [("image[]", (f"ref{i}.jpg", b, "image/jpeg")) for i, b in enumerate(refs)]
+            r = await c.post("https://api.openai.com/v1/images/edits", headers=auth, data=params, files=files)
+        else:
+            r = await c.post("https://api.openai.com/v1/images/generations", headers=auth,
+                             json={**params, "n": 1})
+    if r.status_code != 200:
+        try:
+            msg = r.json()["error"]["message"]
+        except Exception:  # noqa: BLE001
+            msg = r.text
+        raise RuntimeError(f"OpenAI {r.status_code}: {msg[:300]}")
+    return base64.b64decode(r.json()["data"][0]["b64_json"])
+
+
 async def _local_image(s: config.Settings, scene: str) -> bytes:
     import httpx
     if not config.LOCAL_IMAGE_URL:
@@ -146,8 +176,11 @@ async def _local_image(s: config.Settings, scene: str) -> bytes:
     return r.content
 
 
-async def generate(s: config.Settings, scene: str) -> bytes:
+async def generate(s: config.Settings, scene: str, age: int = 0) -> bytes:
     p = s.image_provider
+    if p == "openai":
+        return await _openai_image(s, scene, age)
+    scene = with_age(scene, age)
     if config.MOCK and p == "gemini" or p == "placeholder":
         return await mock.image(scene, s.style)
     if p == "cloudflare":
@@ -175,7 +208,7 @@ async def draw(fb: Flashback) -> None:
         t0 = time.monotonic()
         try:
             try:
-                data = await generate(s, with_age(fb.scene, fb.age))
+                data = await generate(s, fb.scene, fb.age)
             except Exception as e:  # noqa: BLE001
                 # keep the show going: placeholder with the scene, error visible on the control page
                 log.warning("%s image failed: %s", s.image_provider, str(e)[:300])
