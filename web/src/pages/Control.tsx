@@ -105,10 +105,11 @@ export default function Control() {
 const PROVIDERS: { id: string; label: string; hint: (s: Snapshot) => string }[] = [
   // painter names instead of vendor names: the audience / guests shouldn't see which APIs are used
   { id: "openai", label: "Picasso", hint: () => "best quality · ~5 s · paid" },
-  { id: "gemini", label: "Da Vinci", hint: () => "high quality · paid" },
+  // hidden for now (owner, 2026-12-08), code kept:
+  // { id: "gemini", label: "Da Vinci", hint: () => "high quality · paid" },
   { id: "cloudflare", label: "Van Gogh", hint: () => "free · daily limit · ~6–10 s" },
-  // hidden for now (owner, 2026-12-08): { id: "local", label: "Rembrandt", hint: () => "own GPU computer" },
-  { id: "placeholder", label: "Malevich", hint: () => "text card, no drawing" },
+  // { id: "local", label: "Rembrandt", hint: () => "own GPU computer" },
+  // { id: "placeholder", label: "Malevich", hint: () => "text card, no drawing" },  (still used on errors)
 ];
 
 function ProviderPanel({ snap, onSettings }: { snap: Snapshot; onSettings: (s: Settings) => void }) {
