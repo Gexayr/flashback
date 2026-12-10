@@ -65,6 +65,70 @@ error is visible in the flashback list — the show never stops.
 `LIVE_MODE=auto` picks this by itself: every mic start tries Live first and falls back to phrases if the key
 is refused. Images are tried on every flashback, so they start working as soon as billing is enabled — no restart.
 
+## Video from a script (branch `video`)
+
+An illustrated video of a discussion: a script with several characters → each character speaks with their own
+voice → one picture every ~20 s of speech (drawn with the same generators, faces from photos) → slow zoom/pan,
+subtitles → one mp4. Command line only for now.
+
+**1. Project folder** in `./data/video/<name>/` (files in `data/` belong to root — create them through the container,
+see below):
+
+```
+data/video/debate/
+  script.txt          the dialogue
+  photos/Арам.jpg     optional: face photo of a character, the file name starts with the character's name
+  photos/Anna 2.jpg   (only the first photo of each character is used)
+```
+
+`script.txt` — one speech per line, `Name: text`. Armenian, Russian and English can be mixed, the language of
+each piece is detected by itself. A line without `Name:` continues the previous speaker. `[laughs]` / `(pause)`
+are dropped. A `Word:` prefix counts as a speaker only if it starts at least two lines or is listed in
+`project.json` (so "Note: …" inside a speech stays text).
+
+```
+Арам: Слушайте, я считаю, что кошки умнее собак.
+Anna: Come on, Aram. Dogs are loyal.
+Լևոն: Ախպեր, իմ շունը վեց ժամ սպասեց, որ սառնարանը բացեմ։
+```
+
+**2. Run** (does not restart the running show app):
+
+```bash
+docker-compose build
+# copy the script in
+docker-compose run --rm -T --no-deps app sh -c 'mkdir -p /data/video/debate/photos && cat > /data/video/debate/script.txt' < script.txt
+# cheap test: the first 20 speeches
+docker-compose run --rm --no-deps app python -m video /data/video/debate --limit 20
+# the whole thing, subtitles burned into the picture
+docker-compose run --rm --no-deps app python -m video /data/video/debate --burn
+```
+
+Result: `data/video/debate/out/video.mp4` (+ `video.srt`, `shots.json` = which picture goes with which text).
+Options: `--limit N`, `--burn` (default: a subtitle track you can turn on/off), `--painter openai|cloudflare|gemini|placeholder`,
+`--no-video` (only speech, scenes and pictures).
+
+**3. Tune `project.json`** (written on the first run, edit and run again):
+
+| key | what |
+|---|---|
+| `style` | `comic`, `caricature`, `cartoon`, `sketch` or your own text |
+| `setting` | where the discussion happens, e.g. "a late-night TV talk show studio with a round table" |
+| `painter` | `openai` (Picasso), `cloudflare` (Van Gogh, free quota), `gemini` (Da Vinci, needs billing), `placeholder` |
+| `tts` | `openai` (needs `OPENAI_API_KEY`) or `gemini` (free key works, but ~1 min per phrase) |
+| `seconds_per_picture` | default 20 |
+| `cast.<Name>.voice` | fixed once assigned; OpenAI: ash, coral, onyx, nova, echo, shimmer, sage, ballad, fable, alloy, verse |
+| `cast.<Name>.manner` | how they talk, e.g. "grumpy old man, slow", "fast and excited" |
+| `cast.<Name>.looks` | appearance for characters without a photo, e.g. "young woman, red bob haircut, green shirt" |
+| `cast.<Name>.photos` | filled from `photos/` automatically |
+
+**Re-runs are cheap**: speech, scenes and pictures are cached by content in `out/`. If something fails (limits,
+network), just run the same command again — only the missing parts are made. Changing a line re-voices only that line;
+to redraw everything, delete `out/img/` (or `out/scenes.json` for new scene ideas).
+
+**Scale**: ~25 000 words ≈ 3 h of audio ≈ 500 pictures. With OpenAI: ≈ $3 voice + ≈ $9 pictures (low quality);
+rendering ≈ 10–15 min on 6 cores.
+
 ## How it is built
 
 ```
