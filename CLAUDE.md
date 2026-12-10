@@ -111,6 +111,9 @@ docker compose exec app python bench.py --scene "The comedian ..."   # one image
 ## Gotchas
 
 - On this server the app is published on port **3060** (`PORT` in `.env`), not 8080; compose is `docker-compose` (v1 binary).
+- PixVerse (checked 2026-12-09, idea from /root/autopilot which uses the `pixverse` CLI): free plan = 30 credits/day,
+  gemini-3.1-flash-lite 12 s / 6 credits, qwen-image 16 s / 5 credits (~5 images/day) → owner decided NOT to add it.
+  A login for Flashback is in `data/pixverse/acc1` (dev@ account, ~30 days). autopilot's acc1-3 logins are expired.
 - Free image APIs (checked 2026-12-07): Gemini image models 429 on the free key, Imagen not listed; fal.ai has no free credits (owner asked to remove it); Alibaba Model Studio: one-off ~10–50 images (Singapore region). Cloudflare stays the free option.
 - Don't `pkill -f <name>` / `pgrep -f` with a script name — it matches and kills your own shell. Kill by PID
   (`ss -ltnp | grep :7860`).
