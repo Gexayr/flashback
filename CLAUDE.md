@@ -124,6 +124,18 @@ docker compose exec app python bench.py --scene "The comedian ..."   # one image
 - Cloudflare FLUX.2 accepts only multipart (even without photos), photos `input_image_0..3` < 512×512; response
   `{"success":true,"result":{"image":"<base64>"}}`.
 
+## Branch `video`: illustrated discussion video from a script
+
+`backend/video/` (CLI, no UI yet): `docker-compose build && docker-compose run --rm --no-deps app python -m video /data/video/<name>`
+(`run` does not restart the live app). Folder: `script.txt` ("Name: text", hy/ru/en mixed), `photos/<Name>*.jpg`,
+`project.json` (created on first run: style, setting, painter, tts, seconds_per_picture, cast voice/manner/looks/photos).
+Pipeline: parse → chunks ≤600 chars → TTS per chunk (fixed voice per character; OpenAI gpt-4o-mini-tts, or Gemini TTS
+which works on the free key but ~70 s per phrase) → shots of ~20 s → Gemini writes a scene per shot (batched) →
+picture per shot via `imagegen.openai_request/cloudflare_request/gemini_request` → one wav + Ken Burns segments
+(ffmpeg zoompan) concatenated + subtitles (track, or `--burn`). Everything cached by content hash in `out/`; `--limit N`
+for a cheap test. A speaker prefix counts only if it appears twice or is in project.json cast ("Note:" stays text).
+Target script ~25k words ≈ 3 h audio ≈ 500 pictures. 2026-12-10: this machine's .env has no OPENAI_API_KEY.
+
 ## Not done yet / next steps
 
 - Upload real photos of the comedian and check likeness (FLUX.2 vs local GPU vs Nano Banana).

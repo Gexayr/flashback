@@ -81,7 +81,7 @@ def _ref_parts(refs: list[tuple[str, str]]):
 def _ref_jpegs(refs: list[tuple[str, str]], max_side: int) -> list[bytes]:
     out = []
     for n, _ in refs:
-        img = Image.open(config.REFS / n)
+        img = Image.open(config.REFS / n)  # absolute paths pass through: REFS / "/x/y.jpg" == "/x/y.jpg"
         img.thumbnail((max_side, max_side))
         buf = io.BytesIO()
         img.save(buf, "JPEG", quality=90)
@@ -107,8 +107,14 @@ async def _gemini_image(s: config.Settings, scene: str) -> bytes:
             model=model, prompt=prompt,
             config=types.GenerateImagesConfig(number_of_images=1, aspect_ratio=aspect))
         return r.generated_images[0].image.image_bytes
+    return await gemini_request(prompt, _ref_parts(refs), aspect)
+
+
+async def gemini_request(prompt: str, parts: list, aspect: str) -> bytes:
+    """Nano Banana: reference photos (genai Parts) + prompt -> image bytes."""
+    from google.genai import types
     r = await client().aio.models.generate_content(
-        model=model, contents=[*_ref_parts(refs), prompt],
+        model=config.IMAGE_MODEL, contents=[*parts, prompt],
         config=types.GenerateContentConfig(
             response_modalities=["IMAGE"],
             image_config=types.ImageConfig(aspect_ratio=aspect)))
@@ -134,9 +140,17 @@ async def _cloudflare_image(s: config.Settings, scene: str) -> bytes:
         return _cf_result(r)
     chosen = refs_for_scene(s, scene, 4, 2)
     refs = _ref_jpegs(chosen, 496)  # FLUX.2 on Workers AI: up to 4 inputs, each < 512x512
-    w, h = _size(s.aspect_ratio, config.CF_IMAGE_WIDTH)
+    return await cloudflare_request(ref_prompt(s, scene, chosen), refs, *_size(s.aspect_ratio, config.CF_IMAGE_WIDTH))
+
+
+async def cloudflare_request(prompt: str, refs: list[bytes], w: int, h: int) -> bytes:
+    """FLUX.2 on Workers AI: prompt + photos (JPEG bytes, each < 512x512, max 4) -> image bytes."""
+    import httpx
+    url = (f"https://api.cloudflare.com/client/v4/accounts/{config.CF_ACCOUNT_ID}"
+           f"/ai/run/{config.CF_IMAGE_MODEL}")
+    auth = {"Authorization": f"Bearer {config.CF_API_TOKEN}"}
     files = [(f"input_image_{i}", (f"ref{i}.jpg", b, "image/jpeg")) for i, b in enumerate(refs)]
-    data = {"prompt": ref_prompt(s, scene, chosen), "width": str(w), "height": str(h)}
+    data = {"prompt": prompt, "width": str(w), "height": str(h)}
     async with httpx.AsyncClient(timeout=60) as c:
         # multipart even with no reference photos: this model accepts only form data
         r = await c.post(url, headers=auth, data=data, files=files or [("_", ("", b"", "text/plain"))])
@@ -158,9 +172,6 @@ def _cf_result(r) -> bytes:
 
 async def _openai_image(s: config.Settings, scene: str, age: int) -> bytes:
     """gpt-image: with reference photos -> /images/edits (photos as input images), else /images/generations."""
-    import base64
-
-    import httpx
     if not config.OPENAI_API_KEY:
         raise RuntimeError("OpenAI not configured: set OPENAI_API_KEY in .env")
     a, b = (int(x) for x in s.aspect_ratio.split(":"))
@@ -168,8 +179,15 @@ async def _openai_image(s: config.Settings, scene: str, age: int) -> bytes:
     size = "1280x720" if a > b else "720x1280" if a < b else "1024x1024"
     # input tokens grow with photo size and count: 384px ~430 tokens each, 768px ~770
     chosen = refs_for_scene(s, scene, 3, 2)
-    refs = _ref_jpegs(chosen, 384)
-    params = {"model": config.OPENAI_IMAGE_MODEL, "prompt": openai_prompt(s, scene, age, chosen), "size": size,
+    return await openai_request(openai_prompt(s, scene, age, chosen), _ref_jpegs(chosen, 384), size)
+
+
+async def openai_request(prompt: str, refs: list[bytes], size: str) -> bytes:
+    """gpt-image: prompt + photos (JPEG bytes) -> image bytes. With photos -> /images/edits."""
+    import base64
+
+    import httpx
+    params = {"model": config.OPENAI_IMAGE_MODEL, "prompt": prompt, "size": size,
               "quality": config.OPENAI_IMAGE_QUALITY, "output_format": "jpeg", "n": "1"}
     auth = {"Authorization": f"Bearer {config.OPENAI_API_KEY}"}
     async with httpx.AsyncClient(timeout=120) as c:

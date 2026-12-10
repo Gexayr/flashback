@@ -8,6 +8,9 @@ RUN npm run build
 
 # ---- backend ----
 FROM python:3.12-slim
+# ffmpeg + a font with Armenian/Cyrillic glyphs: video assembly (python -m video)
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
 ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 DATA_DIR=/data WEB_DIR=/app/web/dist
 WORKDIR /app/backend
 COPY backend/requirements.txt ./
