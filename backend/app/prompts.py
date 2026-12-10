@@ -38,8 +38,40 @@ Rules:
 """
 
 
-def system_instruction(s: Settings) -> str:
-    return SYSTEM.format(lang=LANG_NAMES.get(s.language, s.language), name=s.comedian_name or "the comedian")
+def ref_name(s: Settings, file: str) -> str:
+    """Who is on a reference photo; "" = the comedian."""
+    n = s.ref_names.get(file, "").strip()
+    return "" if n.lower() == (s.comedian_name or "").strip().lower() else n
+
+
+def cast(s: Settings, files: list[str]) -> list[str]:
+    """Other characters that have photos (besides the comedian), in upload order, no duplicates."""
+    out: list[str] = []
+    for f in files:
+        n = ref_name(s, f)
+        if n and n.lower() not in (x.lower() for x in out):
+            out.append(n)
+    return out
+
+
+def cast_rules(names: list[str]) -> str:
+    if not names:
+        return ""
+    return (f"\nOther recurring characters of the comedian's stories (we have their photos): {', '.join(names)}.\n"
+            f"When the story is about one of them (in any language or form: e.g. \"mayrik\", \"мама\", \"my mom\" "
+            f"for Mom), write that EXACT name, spelled as above, in the scene so the illustrator draws the right "
+            f"face. Do not invent these names for other people.\n")
+
+
+def system_instruction(s: Settings, cast_names: list[str] | None = None) -> str:
+    return (SYSTEM.format(lang=LANG_NAMES.get(s.language, s.language), name=s.comedian_name or "the comedian")
+            + cast_rules(cast_names or []))
+
+
+def roster(s: Settings, refs: list[tuple[str, str]]) -> str:
+    """'Photo 1: the comedian Arman. Photo 2: Mom.' for models that take several photos in order."""
+    who = s.comedian_name or "the comedian"
+    return " ".join(f"Photo {i + 1}: {n or who + ' (main character)'}." for i, (_, n) in enumerate(refs))
 
 
 def age_text(age: int) -> str:
@@ -73,24 +105,31 @@ def style_text(s: Settings) -> str:
     return STYLES.get(s.style, STYLES["comic"])
 
 
-def image_prompt(s: Settings, scene: str, n_refs: int) -> str:
+def image_prompt(s: Settings, scene: str, refs: list[tuple[str, str]]) -> str:
     who = s.comedian_name or "the comedian"
     looks = f" ({s.comedian_notes.strip()})" if s.comedian_notes.strip() else ""
-    ref = (f"The attached {n_refs} photo(s) show {who}{looks}. Keep this person's face and likeness recognisable "
-           f"and consistent, as the main character. " if n_refs else f"Main character: {who}{looks}. ")
+    others = any(n for _, n in refs)
+    ref = ((f"Attached photos — {roster(s, refs)} {who}{looks} is the main character. Keep every pictured "
+            f"person's face recognisable and do not merge them. " if others else
+            f"The attached {len(refs)} photo(s) show {who}{looks}. Keep this person's face and likeness recognisable "
+            f"and consistent, as the main character. ") if refs else f"Main character: {who}{looks}. ")
     return (f"{ref}Draw this scene: {scene}\n"
             f"Style: {style_text(s)}. Wide {s.aspect_ratio} composition for a stage screen, "
             f"main character large and clearly visible. Absolutely no text, letters or captions in the image.")
 
 
-def openai_prompt(s: Settings, scene: str, age: int, n_refs: int) -> str:
+def openai_prompt(s: Settings, scene: str, age: int, refs: list[tuple[str, str]]) -> str:
     """gpt-image: style first and repeated, explicit age change. With a reference photo the model tends to copy
     the photo (adult face, photo-realism), so it is told to redraw the person, not to paste the photo."""
     who = s.comedian_name or "the comedian"
     looks = f" ({s.comedian_notes.strip()})" if s.comedian_notes.strip() else ""
     style = style_text(s)
     a = age_text(age)
-    if n_refs:
+    if any(n for _, n in refs):
+        person = (f"The attached photos are ONLY face references — {roster(s, refs)} The main character is "
+                  f"{who}{looks}. Do not copy the photos: redraw every pictured person completely in the art style, "
+                  f"each face recognisable (face shape, eyes, nose, eyebrows, hairline), never merge two people. ")
+    elif refs:
         person = (f"The attached photo(s) are ONLY a face reference for the main character, {who}{looks}. "
                   f"Do not copy the photo: redraw this person completely in the art style, keeping the face "
                   f"recognisable (face shape, eyes, nose, eyebrows, hairline). ")
@@ -100,9 +139,10 @@ def openai_prompt(s: Settings, scene: str, age: int, n_refs: int) -> str:
         young = ("round chubby cheeks, big eyes, small nose, smooth skin, no stubble, child-sized head and body"
                  if age <= 12 else "youthful smooth face, no stubble, slimmer teenage face and body"
                  if age <= 19 else "")
-        person += (f"IMPORTANT — AGE: in this scene the main character is {a}, NOT the adult from the photo. "
+        person += (f"IMPORTANT — AGE: in this scene the main character ({who}) is {a}, NOT the adult from the photo. "
                    f"De-age the character: draw how this person looked at {age}" + (f" ({young})" if young else "") +
-                   f", keeping only family resemblance (eyes, eyebrows, nose shape, hair). Age-appropriate clothes. ")
+                   f", keeping only family resemblance (eyes, eyebrows, nose shape, hair). Age-appropriate clothes. "
+                   f"Other people look as they did at that time. ")
     return (f"Art style: {style}. Not a photograph, not photorealistic.\n"
             f"{person}\n"
             f"Scene: {scene}\n"
@@ -110,14 +150,17 @@ def openai_prompt(s: Settings, scene: str, age: int, n_refs: int) -> str:
             f"No text, letters or captions. Remember the style: {style}.")
 
 
-def ref_prompt(s: Settings, scene: str, n_refs: int) -> str:
+def ref_prompt(s: Settings, scene: str, refs: list[tuple[str, str]]) -> str:
     """For models that take reference photos by index (FLUX.2 on Cloudflare)."""
     who = s.comedian_name or "the comedian"
     looks = f" ({s.comedian_notes.strip()})" if s.comedian_notes.strip() else ""
-    if n_refs:
-        idx = ", ".join(f"image {i}" for i in range(n_refs))
-        ref = (f"The person in {idx} is {who}{looks}. Use that person's face as the main character, "
-               f"recognisable, drawn in the style below. ")
+    if refs:
+        people: dict[str, list[str]] = {}
+        for i, (_, n) in enumerate(refs):
+            people.setdefault(n, []).append(f"image {i}")
+        parts = [f"The person in {', '.join(idx)} is " + (f"{who}{looks}, the main character" if not n else n)
+                 for n, idx in people.items()]
+        ref = ". ".join(parts) + ". Keep their faces recognisable, drawn in the style below. "
     else:
         ref = f"Main character: {who}{looks}. "
     return (f"{ref}Scene: {scene} Style: {style_text(s)}. Wide cinematic composition, "

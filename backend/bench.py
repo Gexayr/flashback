@@ -15,7 +15,6 @@ import time
 import wave
 
 from app import config, imagegen, live
-from app.prompts import image_prompt
 
 CHUNK_MS = 40
 
@@ -36,7 +35,7 @@ def load_pcm16k(path: str) -> bytes:
 async def image_once(scene: str) -> None:
     s = config.Settings.load()
     t = time.perf_counter()
-    data = await imagegen._gemini_image(image_prompt(s, scene, len(imagegen.list_refs())), s.aspect_ratio)
+    data = await imagegen._gemini_image(s, scene)
     print(f"image: {time.perf_counter() - t:.2f}s, {len(data) // 1024} KB, refs={len(imagegen.list_refs())}")
 
 

@@ -59,6 +59,7 @@ class SettingsIn(BaseModel):
     language: str | None = None
     comedian_name: str | None = None
     comedian_notes: str | None = None
+    ref_names: dict[str, str] | None = None
     cooldown: float | None = None
     aspect_ratio: str | None = None
     image_provider: str | None = None
@@ -97,13 +98,13 @@ async def get_state():
 @app.put("/api/settings")
 async def put_settings(body: SettingsIn):
     s = config.Settings.load()
-    before = (s.language, s.comedian_name)
+    before = (s.language, s.comedian_name, s.ref_names)
     if body.image_provider is not None and body.image_provider not in config.PROVIDERS:
         raise HTTPException(400, f"unknown image provider {body.image_provider}")
     for k, v in body.model_dump(exclude_none=True).items():
         setattr(s, k, v)
     s.save()
-    if (s.language, s.comedian_name) != before:
+    if (s.language, s.comedian_name, s.ref_names) != before:  # Live keeps its system instruction
         await runner.restart()
     return s.to_dict()
 
@@ -124,7 +125,10 @@ async def delete_ref(name: str):
     p = config.REFS / Path(name).name
     if p.exists():
         p.unlink()
-    return {"refs": imagegen.list_refs()}
+    s = config.Settings.load()
+    if s.ref_names.pop(p.name, None) is not None:
+        s.save()
+    return {"refs": imagegen.list_refs(), "settings": s.to_dict()}
 
 
 @app.post("/api/toggle")

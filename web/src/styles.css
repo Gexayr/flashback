@@ -97,3 +97,7 @@ button.big.on small { color: #ffd6d6; }
   text-shadow: 0 0 8px #000, 3px 3px 0 #000; letter-spacing: 1px; }
 .stage-offline, .stage-hint { position: absolute; bottom: 12px; left: 12px; color: #555; font-size: 12px; }
 .stage-hint { left: auto; right: 12px; }
+.ref-card { display: flex; flex-direction: column; gap: 4px; width: 88px; }
+.ref-card .ref { width: 88px; height: 88px; }
+.ref-name { width: 100%; font-size: 12px; padding: 3px 5px; box-sizing: border-box; }
+.ref-name::placeholder { color: #667; font-style: italic; }

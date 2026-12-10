@@ -12,7 +12,7 @@ import os
 from . import config, imagegen
 from .hub import hub, now_ms, public_error
 from .phrases import PHRASE_MODEL, PhraseEngine
-from .prompts import system_instruction
+from .prompts import cast, system_instruction
 
 log = logging.getLogger("live")
 
@@ -46,7 +46,7 @@ def _connect_config(handle: str | None):
     tool = show_flashback_tool()
     return types.LiveConnectConfig(
         response_modalities=[MODALITY],
-        system_instruction=system_instruction(s),
+        system_instruction=system_instruction(s, cast(s, imagegen.list_refs())),
         tools=[tool],
         input_audio_transcription=types.AudioTranscriptionConfig(),
         realtime_input_config=types.RealtimeInputConfig(

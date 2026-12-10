@@ -51,6 +51,9 @@ class Settings:
     language: str = "hy"          # hy | ru | en (main language of the set)
     comedian_name: str = "the comedian"
     comedian_notes: str = ""      # e.g. "bald, beard, glasses" — helps consistency
+    # who is on each reference photo, by file name; empty / missing = the comedian. Same name on several
+    # photos = one person from several angles. Other names = other characters of the stories (mom, a friend…)
+    ref_names: dict[str, str] = field(default_factory=dict)
     cooldown: float = 4.0         # min seconds between two flashbacks
     aspect_ratio: str = "16:9"
     image_provider: str = "gemini"  # gemini | openai | cloudflare | local | placeholder

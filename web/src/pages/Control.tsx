@@ -279,12 +279,23 @@ function Setup({ snap, onRefs, onSettings }: {
   return (
     <div className="card">
       <h2>Pre-show setup</h2>
-      <label>Reference photos of the comedian (3–5, face clearly visible)</label>
+      <label>Photos: the comedian (2–3) and other characters of the stories (mom, friends…), face clearly visible</label>
+      <div className="muted small">Write who is on each photo: empty = the comedian. Same name on several photos = one person.
+        A character's photo is used only when the story mentions them.</div>
       <div className="refs">
         {snap.refs.map((r) => (
-          <div key={r} className="ref">
-            <img src={`/media/refs/${r}`} alt="" />
-            <button title="remove" onClick={async () => onRefs((await api.deleteRef(r)).refs)}>×</button>
+          <div key={r} className="ref-card">
+            <div className="ref">
+              <img src={`/media/refs/${r}`} alt="" />
+              <button title="remove" onClick={async () => {
+                const res = await api.deleteRef(r);
+                onRefs(res.refs);
+                const names = { ...s.ref_names }; delete names[r]; setS({ ...s, ref_names: names });
+              }}>×</button>
+            </div>
+            <input className="ref-name" maxLength={40} placeholder={s.comedian_name || "comedian"}
+              value={s.ref_names?.[r] ?? ""}
+              onChange={(e) => set("ref_names", { ...s.ref_names, [r]: e.target.value })} />
           </div>
         ))}
         <label className="ref add">+<input type="file" accept="image/*" multiple hidden

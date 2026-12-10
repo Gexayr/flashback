@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import io
 import logging
+import re
 import time
 import uuid
 from pathlib import Path
@@ -18,7 +19,7 @@ from PIL import Image
 
 from . import config, mock
 from .hub import Flashback, hub, now_ms
-from .prompts import image_prompt, openai_prompt, ref_prompt, short_prompt, with_age
+from .prompts import image_prompt, openai_prompt, ref_name, ref_prompt, short_prompt, with_age
 
 log = logging.getLogger("imagegen")
 
@@ -49,15 +50,37 @@ def list_refs() -> list[str]:
     return sorted(p.name for p in config.REFS.glob("*.jpg"))
 
 
-def _ref_parts():
+def _mentions(scene: str, name: str) -> bool:
+    """Is this character in the scene? Any word of the name with 3+ letters counts ("Aram" for "uncle Aram")."""
+    words = [w for w in re.split(r"[^\w]+", name.lower()) if len(w) >= 3] or [name.lower()]
+    return any(re.search(rf"(?<!\w){re.escape(w)}(?!\w)", scene.lower()) for w in words)
+
+
+def refs_for_scene(s: config.Settings, scene: str, limit: int, main_max: int = 2) -> list[tuple[str, str]]:
+    """(file, name) of the photos to send: the comedian's (up to main_max) first, then one photo of each other
+    character the scene mentions, so mom and the friend don't end up in every picture, merged. name "" = comedian."""
+    files = list_refs()
+    main = [(f, "") for f in files if not ref_name(s, f)]
+    others, seen = [], set()
+    for f in files:
+        n = ref_name(s, f)
+        if n and n.lower() not in seen and _mentions(scene, n):
+            seen.add(n.lower())
+            others.append((f, n))
+    keep_main = max(1, min(main_max, limit - len(others))) if main else 0
+    chosen = (main[:keep_main] + others)[:limit]
+    log.info("photos for the scene: %s", ", ".join(n or "comedian" for _, n in chosen) or "none")
+    return chosen
+
+
+def _ref_parts(refs: list[tuple[str, str]]):
     from google.genai import types
-    return [types.Part.from_bytes(data=(config.REFS / n).read_bytes(), mime_type="image/jpeg")
-            for n in list_refs()[:5]]
+    return [types.Part.from_bytes(data=(config.REFS / f).read_bytes(), mime_type="image/jpeg") for f, _ in refs]
 
 
-def _ref_jpegs(max_side: int, limit: int) -> list[bytes]:
+def _ref_jpegs(refs: list[tuple[str, str]], max_side: int) -> list[bytes]:
     out = []
-    for n in list_refs()[:limit]:
+    for n, _ in refs:
         img = Image.open(config.REFS / n)
         img.thumbnail((max_side, max_side))
         buf = io.BytesIO()
@@ -73,9 +96,11 @@ def _size(aspect: str, width: int) -> tuple[int, int]:
 
 
 # ---- providers -----------------------------------------------------------
-async def _gemini_image(prompt: str, aspect: str) -> bytes:
+async def _gemini_image(s: config.Settings, scene: str) -> bytes:
     from google.genai import types
-    model = config.IMAGE_MODEL
+    model, aspect = config.IMAGE_MODEL, s.aspect_ratio
+    refs = refs_for_scene(s, scene, 5, 3)
+    prompt = image_prompt(s, scene, refs)
     if model.startswith("imagen"):
         # Imagen can't take reference photos; it relies on the text description only.
         r = await client().aio.models.generate_images(
@@ -83,7 +108,7 @@ async def _gemini_image(prompt: str, aspect: str) -> bytes:
             config=types.GenerateImagesConfig(number_of_images=1, aspect_ratio=aspect))
         return r.generated_images[0].image.image_bytes
     r = await client().aio.models.generate_content(
-        model=model, contents=[*_ref_parts(), prompt],
+        model=model, contents=[*_ref_parts(refs), prompt],
         config=types.GenerateContentConfig(
             response_modalities=["IMAGE"],
             image_config=types.ImageConfig(aspect_ratio=aspect)))
@@ -105,12 +130,13 @@ async def _cloudflare_image(s: config.Settings, scene: str) -> bytes:
     if "flux-2" not in config.CF_IMAGE_MODEL:
         # older models (flux-1-schnell, sdxl…): JSON in, text only — no reference photos
         async with httpx.AsyncClient(timeout=60) as c:
-            r = await c.post(url, headers=auth, json={"prompt": ref_prompt(s, scene, 0), "steps": 4})
+            r = await c.post(url, headers=auth, json={"prompt": ref_prompt(s, scene, []), "steps": 4})
         return _cf_result(r)
-    refs = _ref_jpegs(496, 4)  # FLUX.2 on Workers AI: up to 4 inputs, each < 512x512
+    chosen = refs_for_scene(s, scene, 4, 2)
+    refs = _ref_jpegs(chosen, 496)  # FLUX.2 on Workers AI: up to 4 inputs, each < 512x512
     w, h = _size(s.aspect_ratio, config.CF_IMAGE_WIDTH)
     files = [(f"input_image_{i}", (f"ref{i}.jpg", b, "image/jpeg")) for i, b in enumerate(refs)]
-    data = {"prompt": ref_prompt(s, scene, len(refs)), "width": str(w), "height": str(h)}
+    data = {"prompt": ref_prompt(s, scene, chosen), "width": str(w), "height": str(h)}
     async with httpx.AsyncClient(timeout=60) as c:
         # multipart even with no reference photos: this model accepts only form data
         r = await c.post(url, headers=auth, data=data, files=files or [("_", ("", b"", "text/plain"))])
@@ -140,8 +166,10 @@ async def _openai_image(s: config.Settings, scene: str, age: int) -> bytes:
     a, b = (int(x) for x in s.aspect_ratio.split(":"))
     # smallest sizes the model accepts (min pixel budget); 1280x720: ~446 output tokens vs 664 at 1536x1024
     size = "1280x720" if a > b else "720x1280" if a < b else "1024x1024"
-    refs = _ref_jpegs(384, 2)  # input tokens grow with photo size: 384px ~430 tokens, 768px ~770
-    params = {"model": config.OPENAI_IMAGE_MODEL, "prompt": openai_prompt(s, scene, age, len(refs)), "size": size,
+    # input tokens grow with photo size and count: 384px ~430 tokens each, 768px ~770
+    chosen = refs_for_scene(s, scene, 3, 2)
+    refs = _ref_jpegs(chosen, 384)
+    params = {"model": config.OPENAI_IMAGE_MODEL, "prompt": openai_prompt(s, scene, age, chosen), "size": size,
               "quality": config.OPENAI_IMAGE_QUALITY, "output_format": "jpeg", "n": "1"}
     auth = {"Authorization": f"Bearer {config.OPENAI_API_KEY}"}
     async with httpx.AsyncClient(timeout=120) as c:
@@ -164,7 +192,8 @@ async def _local_image(s: config.Settings, scene: str) -> bytes:
     import httpx
     if not config.LOCAL_IMAGE_URL:
         raise RuntimeError("local generator not configured: set LOCAL_IMAGE_URL in .env")
-    refs = _ref_jpegs(512, 4)
+    # IP-Adapter takes one face: only the comedian's photos
+    refs = _ref_jpegs([r for r in refs_for_scene(s, scene, 4, 4) if not r[1]], 512)
     w, h = _size(s.aspect_ratio, 1024)
     files = [(f"ref_{i}", (f"ref{i}.jpg", b, "image/jpeg")) for i, b in enumerate(refs)]
     async with httpx.AsyncClient(timeout=120) as c:
@@ -187,7 +216,7 @@ async def generate(s: config.Settings, scene: str, age: int = 0) -> bytes:
         return await _cloudflare_image(s, scene)
     if p == "local":
         return await _local_image(s, scene)
-    return await _gemini_image(image_prompt(s, scene, len(list_refs())), s.aspect_ratio)
+    return await _gemini_image(s, scene)
 
 
 def _no_free_quota(e: Exception) -> bool:

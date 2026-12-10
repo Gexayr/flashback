@@ -5,6 +5,7 @@ export type Flashback = {
 };
 export type Settings = {
   style: string; custom_style: string; language: string; comedian_name: string; comedian_notes: string;
+  ref_names: Record<string, string>;
   cooldown: number; aspect_ratio: string; image_provider: string; keys_toggle: string[]; keys_clear: string[];
   keys_prev: string[]; keys_next: string[];
 };
@@ -38,7 +39,7 @@ export const api = {
     Array.from(files).forEach((f) => fd.append("files", f));
     return req<{ refs: string[] }>("POST", "/api/refs", fd);
   },
-  deleteRef: (name: string) => req<{ refs: string[] }>("DELETE", `/api/refs/${encodeURIComponent(name)}`),
+  deleteRef: (name: string) => req<{ refs: string[]; settings: Settings }>("DELETE", `/api/refs/${encodeURIComponent(name)}`),
   toggle: (on?: boolean) => req<ShowState>("POST", "/api/toggle", { on }),
   clear: () => req<ShowState>("POST", "/api/clear"),
   show: (id: number) => req<ShowState>("POST", `/api/show/${id}`),

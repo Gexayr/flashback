@@ -21,7 +21,7 @@ import numpy as np
 
 from . import config, imagegen
 from .hub import hub, now_ms, public_error
-from .prompts import system_instruction
+from .prompts import cast, system_instruction
 
 log = logging.getLogger("phrases")
 
@@ -196,7 +196,7 @@ class PhraseEngine:
                 model=PHRASE_MODEL,
                 contents=clip,
                 config=types.GenerateContentConfig(
-                    system_instruction=system_instruction(s) + PHRASE_RULES,
+                    system_instruction=system_instruction(s, cast(s, imagegen.list_refs())) + PHRASE_RULES,
                     response_mime_type="application/json",
                     response_schema=PHRASE_SCHEMA,
                     temperature=0.4,
